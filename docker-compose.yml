@@ -1,0 +1,23 @@
+# Local PostgreSQL for development only.
+# Start: docker compose up -d     Stop: docker compose down
+services:
+  postgres:
+    image: postgres:18-alpine
+    container_name: mds-tailor-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME:-mds_tailor}
+      POSTGRES_USER: ${DB_USERNAME:-mds_tailor}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:${DB_PORT:-5432}:5432"   # reachable from this machine only
+    volumes:
+      - mds_tailor_pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  mds_tailor_pgdata:
