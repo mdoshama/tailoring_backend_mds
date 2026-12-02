@@ -1,5 +1,6 @@
 package com.mdsbespoke.tailor.security;
 
+import com.mdsbespoke.tailor.admin.AdminUserRepository;
 import com.mdsbespoke.tailor.config.AppProperties;
 import jakarta.servlet.http.HttpServletResponse;
 import java.time.Duration;
@@ -9,16 +10,18 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
+import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
-import org.springframework.security.core.userdetails.UserDetailsService;
-import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.factory.PasswordEncoderFactories;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.intercept.AuthorizationFilter;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
+import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
 import org.springframework.security.web.header.writers.StaticHeadersWriter;
 import org.springframework.web.cors.CorsConfiguration;
@@ -27,25 +30,35 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 /**
  * Deny-by-default security baseline. Every endpoint is blocked unless it is explicitly opened below.
- * Customer/admin authentication is added on top of this in a later step.
+ * Staff sign in through /api/v1/admin/auth/login. Tailors reach the order desk and dashboard only;
+ * everything else under /api/v1/admin/** (catalogue, prices, staff accounts) needs the ADMIN role.
+ * Customers sign in through /api/v1/auth/*; everything under /api/v1/me needs the CUSTOMER role.
  */
 @Configuration
 @EnableWebSecurity
 @EnableMethodSecurity
 public class SecurityConfig {
 
+    private static final String STRIPE_WEBHOOK = "/api/v1/public/stripe/webhook";
+
     @Bean
-    SecurityFilterChain securityFilterChain(HttpSecurity http, CorsConfigurationSource corsConfigurationSource)
-            throws Exception {
+    SecurityFilterChain securityFilterChain(HttpSecurity http, CorsConfigurationSource corsConfigurationSource,
+                                            AdminUserRepository staffAccounts) throws Exception {
         http
+                // A staff account that is switched off, or given another role, loses access on its next request.
+                .addFilterBefore(new StaffSessionFilter(staffAccounts), AuthorizationFilter.class)
                 .cors(cors -> cors.configurationSource(corsConfigurationSource))
-                // No cookies or server sessions are used yet, so CSRF does not apply.
-                // Revisit together with the authentication design.
-                .csrf(AbstractHttpConfigurer::disable)
+                // Staff sign in with a session cookie, so state-changing calls need a CSRF token.
+                // The XSRF-TOKEN cookie is readable by the app on purpose; the session cookie is not.
+                .csrf(csrf -> csrf
+                        .csrfTokenRepository(csrfTokenRepository())
+                        .csrfTokenRequestHandler(new SpaCsrfTokenRequestHandler())
+                        // Stripe cannot send a CSRF token; its calls are proved by their signature instead.
+                        .ignoringRequestMatchers(STRIPE_WEBHOOK))
                 .httpBasic(AbstractHttpConfigurer::disable)
                 .formLogin(AbstractHttpConfigurer::disable)
                 .logout(AbstractHttpConfigurer::disable)
-                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED))
                 .headers(headers -> headers
                         .contentSecurityPolicy(csp -> csp.policyDirectives("default-src 'none'; frame-ancestors 'none'"))
                         .frameOptions(frame -> frame.deny())
@@ -60,7 +73,18 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/info").permitAll()
-                        .requestMatchers("/api/v1/public/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/public/**").permitAll()
+                        .requestMatchers(HttpMethod.POST, STRIPE_WEBHOOK).permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/admin/auth/csrf").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/admin/auth/login").permitAll()
+                        .requestMatchers("/api/v1/admin/auth/**").hasAnyRole("ADMIN", "TAILOR")
+                        .requestMatchers("/api/v1/admin/orders", "/api/v1/admin/orders/**", "/api/v1/admin/dashboard")
+                        .hasAnyRole("ADMIN", "TAILOR")
+                        .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
+                        // Customers: sign-in by one-time email code is open; their own records need the CUSTOMER role.
+                        .requestMatchers(HttpMethod.GET, "/api/v1/auth/csrf").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/auth/code", "/api/v1/auth/verify", "/api/v1/auth/logout").permitAll()
+                        .requestMatchers("/api/v1/me", "/api/v1/me/**").hasRole("CUSTOMER")
                         .requestMatchers("/error").permitAll()
                         .anyRequest().denyAll());
         return http.build();
@@ -87,14 +111,14 @@ public class SecurityConfig {
         return PasswordEncoderFactories.createDelegatingPasswordEncoder();
     }
 
-    /**
-     * Placeholder until real accounts exist. Defining it stops Spring Boot from creating
-     * a default in-memory user with a generated password.
-     */
     @Bean
-    UserDetailsService userDetailsService() {
-        return username -> {
-            throw new UsernameNotFoundException("User not found");
-        };
+    AuthenticationManager authenticationManager(AuthenticationConfiguration configuration) throws Exception {
+        return configuration.getAuthenticationManager();
+    }
+
+    private static CookieCsrfTokenRepository csrfTokenRepository() {
+        CookieCsrfTokenRepository repository = CookieCsrfTokenRepository.withHttpOnlyFalse();
+        repository.setCookieCustomizer(cookie -> cookie.sameSite("Strict"));
+        return repository;
     }
 }

@@ -1,0 +1,64 @@
+package com.mdsbespoke.tailor.catalogue;
+
+import com.mdsbespoke.tailor.catalogue.CatalogueDtos.BrandView;
+import com.mdsbespoke.tailor.catalogue.CatalogueDtos.ButtonView;
+import com.mdsbespoke.tailor.catalogue.CatalogueDtos.FabricView;
+import com.mdsbespoke.tailor.catalogue.CatalogueDtos.LiningView;
+import com.mdsbespoke.tailor.catalogue.CatalogueDtos.MakingPriceView;
+import com.mdsbespoke.tailor.catalogue.CatalogueDtos.MeasurementDefView;
+import com.mdsbespoke.tailor.catalogue.CatalogueDtos.TrimView;
+import java.util.UUID;
+
+final class CatalogueMapper {
+
+    private CatalogueMapper() {
+    }
+
+    static BrandView view(FabricBrand b) {
+        return new BrandView(b.getId(), b.getName(), b.getOrigin(), b.getDescription(), b.isActive(), b.getSortOrder());
+    }
+
+    static FabricView view(Fabric f) {
+        FabricBrand b = f.getBrand();
+        return new FabricView(f.getId(), b.getId(), b.getName(), f.getName(), f.getBunchCode(), f.getCollection(),
+                f.getComposition(), f.getSuperGrade(), f.getWeightGsm(), f.getWeave(), f.getBaseColour(),
+                f.getColourName(), f.getSeason(), f.getPricePerMetre(), url(f.getImageId(), false),
+                url(f.getImageId(), true), f.getImageId(), f.getDescription(), f.isActive(), f.getSortOrder());
+    }
+
+    static LiningView view(Lining l) {
+        return new LiningView(l.getId(), l.getName(), l.getBrand(), l.getCollection(), l.getMaterial(), l.getQuality(), l.getPattern(),
+                l.getBaseColour(), l.getAccentColour(), l.getColourName(), l.getPricePerMetre(),
+                url(l.getImageId(), false), url(l.getImageId(), true), l.getImageId(), l.getDescription(),
+                l.isActive(), l.getSortOrder());
+    }
+
+    static ButtonView view(ButtonStyle b) {
+        return new ButtonView(b.getId(), b.getName(), b.getMaterial(), b.getFinish(), b.getGarment(), b.getBaseColour(), b.getRimColour(),
+                b.getColourName(), b.getSizeLigne(), b.getPricePerSet(), url(b.getImageId(), false),
+                url(b.getImageId(), true), b.getImageId(), b.getDescription(), b.isActive(), b.getSortOrder());
+    }
+
+    static MakingPriceView view(MakingPrice m) {
+        return new MakingPriceView(m.getId(), m.getGarment(), m.getConstruction(), m.getMakingPrice(),
+                m.getClothMetres(), m.getLiningMetres(), m.getDescription(), m.isActive(), m.getSortOrder());
+    }
+
+    static TrimView view(Trim t) {
+        return new TrimView(t.getId(), t.getKind(), t.getName(), t.getColour(), t.getPrice(), t.isActive(),
+                t.getSortOrder());
+    }
+
+    static MeasurementDefView view(MeasurementDefinition m) {
+        return new MeasurementDefView(m.getId(), m.getGarment(), m.getCode(), m.getName(), m.getInstructions(),
+                m.getTip(), m.getMinCm(), m.getMaxCm(), url(m.getImageId(), false), url(m.getImageId(), true),
+                m.getImageId(), m.isRequired(), m.isActive(), m.getSortOrder());
+    }
+
+    private static String url(UUID imageId, boolean thumb) {
+        if (imageId == null) {
+            return null;
+        }
+        return "/api/v1/public/media/" + imageId + (thumb ? "/thumb" : "");
+    }
+}

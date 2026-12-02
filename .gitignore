@@ -39,3 +39,10 @@ build/
 *.pem
 *.key
 *.p12
+
+### Local uploads ###
+uploads/
+
+### Scratch files ###
+*.tgz
+*.patch

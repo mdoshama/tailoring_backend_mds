@@ -11,6 +11,10 @@ spring:
 server:
   # Trust X-Forwarded-* only in production, where the hosting platform's proxy sets them.
   forward-headers-strategy: framework
+  servlet:
+    session:
+      cookie:
+        secure: true
 
 app:
   cors:

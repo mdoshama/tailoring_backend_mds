@@ -14,9 +14,44 @@ import org.springframework.validation.annotation.Validated;
  */
 @Validated
 @ConfigurationProperties(prefix = "app")
-public record AppProperties(@Valid @NotNull Cors cors) {
+public record AppProperties(@Valid @NotNull Cors cors, @Valid @NotNull Media media, Admin admin, Mail mail,
+                            Stripe stripe, String publicUrl, Checkout checkout) {
 
     /** Browser origins allowed to call the API, e.g. https://mdsbespoke.com. Never "*". */
     public record Cors(@NotEmpty List<@NotBlank String> allowedOrigins) {
+    }
+
+    /** Where uploaded pictures are stored. Use a persistent volume in production. */
+    public record Media(@NotBlank String directory) {
+    }
+
+    /** Sender address for emails to customers, e.g. "MDs Bespoke Tailor <hello@mdsbespoketailor.com>". */
+    public record Mail(String from) {
+    }
+
+    /**
+     * Card payments. The secret key (sk_...) and the webhook signing secret (whsec_...) come from the
+     * environment only. With no secret key the shop still takes orders but cannot take payment online.
+     * Automatic tax needs Stripe Tax switched on in the Stripe account; it is on unless set to false.
+     */
+    public record Stripe(String secretKey, String webhookSecret, Boolean automaticTax) {
+    }
+
+    /** Ways of paying besides card. Cash on delivery is offered unless CASH_PAYMENTS is set to false. */
+    public record Checkout(Boolean cashEnabled) {
+    }
+
+    public boolean cashAllowed() {
+        return checkout == null || checkout.cashEnabled() == null || checkout.cashEnabled();
+    }
+
+    /** Where customers reach the site, e.g. https://www.mdsbespoketailor.com. Used for links back from payment and in emails. */
+    public String siteUrl() {
+        String url = publicUrl == null || publicUrl.isBlank() ? "http://localhost:4200" : publicUrl.trim();
+        return url.endsWith("/") ? url.substring(0, url.length() - 1) : url;
+    }
+
+    /** Optional first-account bootstrap. Leave both empty once the account exists. */
+    public record Admin(String bootstrapEmail, String bootstrapPassword) {
     }
 }

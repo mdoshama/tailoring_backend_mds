@@ -5,6 +5,9 @@ spring:
     username: ${DB_USERNAME:mds_tailor}
     password: ${DB_PASSWORD}
 
+server:
+  address: 127.0.0.1   # local dev: reachable from this Mac only, not from the Wi-Fi network
+
 app:
   cors:
     allowed-origins:

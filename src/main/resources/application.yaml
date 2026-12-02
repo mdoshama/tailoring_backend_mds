@@ -24,14 +24,46 @@ spring:
     locations: classpath:db/migration
   servlet:
     multipart:
-      max-file-size: 5MB
+      max-file-size: 8MB
       max-request-size: 10MB
   mvc:
     problemdetails:
       enabled: true
 
+app:
+  media:
+    directory: ${MEDIA_DIR:./uploads}
+  admin:
+    bootstrap-email: ${ADMIN_EMAIL:}
+    bootstrap-password: ${ADMIN_PASSWORD:}
+  # Where customers reach the site. Links back from the payment page and in emails start with it.
+  public-url: ${APP_PUBLIC_URL:http://localhost:4200}
+  checkout:
+    # Lets customers place an order and pay in cash on delivery. Set CASH_PAYMENTS=false to take card payments only.
+    cash-enabled: ${CASH_PAYMENTS:true}
+  stripe:
+    # Card payments. Both values are secrets: set them in the environment (or the git-ignored .env), never here.
+    secret-key: ${STRIPE_SECRET_KEY:}
+    webhook-secret: ${STRIPE_WEBHOOK_SECRET:}
+    # Sales tax worked out by Stripe from the delivery address. Needs Stripe Tax switched on in your Stripe account.
+    automatic-tax: ${STRIPE_AUTOMATIC_TAX:true}
+  mail:
+    # Sender for customer emails. SMTP itself is configured with SPRING_MAIL_HOST, SPRING_MAIL_PORT,
+    # SPRING_MAIL_USERNAME and SPRING_MAIL_PASSWORD. In local development codes go to the log instead.
+    from: ${MAIL_FROM:}
+
 server:
   port: ${PORT:8080}
+  servlet:
+    session:
+      timeout: 30m
+      cookie:
+        name: MDS_SESSION
+        http-only: true
+        same-site: strict
+        # The cookie outlives the browser window so customers stay signed in (30 days, see
+        # CustomerAuthController). Staff sessions still end after 30 idle minutes on the server.
+        max-age: 30d
   shutdown: graceful
   compression:
     enabled: true
