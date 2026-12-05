@@ -42,9 +42,9 @@ public final class CatalogueRepositories {
     }
 
     public interface MakingPriceRepository extends JpaRepository<MakingPrice, UUID> {
-        List<MakingPrice> findAllByOrderByGarmentAscSortOrderAsc();
+        List<MakingPrice> findAllByOrderByGarmentAscConstructionAsc();
 
-        List<MakingPrice> findAllByActiveTrueOrderByGarmentAscSortOrderAsc();
+        List<MakingPrice> findAllByActiveTrueOrderByGarmentAscConstructionAsc();
 
         Optional<MakingPrice> findByGarmentAndConstructionAndActiveTrue(Garment garment, Construction construction);
     }

@@ -16,7 +16,10 @@ import com.mdsbespoke.tailor.catalogue.CatalogueRepositories.FabricRepository;
 import com.mdsbespoke.tailor.catalogue.CatalogueRepositories.LiningRepository;
 import com.mdsbespoke.tailor.catalogue.CatalogueRepositories.MeasurementRepository;
 import com.mdsbespoke.tailor.media.MediaService;
+import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
@@ -35,10 +38,12 @@ public class CatalogueAdminService {
     private final ButtonRepository buttons;
     private final MeasurementRepository measurements;
     private final MediaService media;
+    private final StockService stock;
 
     public CatalogueAdminService(BrandRepository brands, FabricRepository fabrics, LiningRepository linings,
                                  ButtonRepository buttons, MeasurementRepository measurements,
-                                 MediaService media) {
+                                 MediaService media, StockService stock) {
+        this.stock = stock;
         this.brands = brands;
         this.fabrics = fabrics;
         this.linings = linings;
@@ -80,20 +85,22 @@ public class CatalogueAdminService {
         b.setOrigin(blankToNull(in.origin()));
         b.setDescription(blankToNull(in.description()));
         b.setActive(in.active());
-        b.setSortOrder(in.sortOrder());
     }
 
     // ---------- fabrics ----------
 
     @Transactional(readOnly = true)
     public List<FabricView> listFabrics() {
-        return fabrics.findAllWithBrand().stream().map(CatalogueMapper::view).toList();
+        Map<UUID, BigDecimal> ordered = stock.clothOrdered();
+        return fabrics.findAllWithBrand().stream()
+                .map(f -> CatalogueMapper.view(f, StockService.left(f.getStockMetres(), ordered.get(f.getId())))).toList();
     }
 
     public FabricView createFabric(FabricInput in) {
         Fabric fabric = new Fabric();
         apply(fabric, in, null);
-        return CatalogueMapper.view(fabrics.saveAndFlush(fabric));
+        Fabric saved = fabrics.saveAndFlush(fabric);
+        return CatalogueMapper.view(saved, stock.free(saved, null));
     }
 
     public FabricView updateFabric(UUID id, FabricInput in) {
@@ -102,7 +109,7 @@ public class CatalogueAdminService {
         apply(fabric, in, oldImage);
         Fabric saved = fabrics.saveAndFlush(fabric);
         dropReplacedImage(oldImage, saved.getImageId());
-        return CatalogueMapper.view(saved);
+        return CatalogueMapper.view(saved, stock.free(saved, null));
     }
 
     public void deleteFabric(UUID id) {
@@ -121,29 +128,43 @@ public class CatalogueAdminService {
         f.setCollection(blankToNull(in.collection()));
         f.setComposition(in.composition().trim());
         f.setSuperGrade(in.superGrade());
+        f.setYarnCount(blankToNull(in.yarnCount()));
+        f.setUse(in.use() == null ? ClothUse.SUITING : in.use());
         f.setWeightGsm(in.weightGsm());
         f.setWeave(in.weave());
-        f.setBaseColour(in.baseColour().toLowerCase());
+        // The garment is drawn from the photo. The colour is only a fallback, so an older page may still send one.
+        if (in.baseColour() != null) {
+            f.setBaseColour(in.baseColour().toLowerCase());
+        } else if (f.getBaseColour() == null) {
+            f.setBaseColour(NO_COLOUR);
+        }
         f.setColourName(blankToNull(in.colourName()));
         f.setSeason(in.season());
         f.setPricePerMetre(in.pricePerMetre());
         f.setImageId(checkedImage(in.imageId(), currentImage));
         f.setDescription(blankToNull(in.description()));
         f.setActive(in.active());
-        f.setSortOrder(in.sortOrder());
+        BigDecimal free = f.getId() == null ? null : stock.free(f, null);
+        if (changed(in.stockMetres(), free)) {
+            f.setStockMetres(in.stockMetres());
+            f.setStockCountedAt(in.stockMetres() == null ? null : Instant.now());
+        }
     }
 
     // ---------- linings ----------
 
     @Transactional(readOnly = true)
     public List<LiningView> listLinings() {
-        return linings.findAllByOrderBySortOrderAscNameAsc().stream().map(CatalogueMapper::view).toList();
+        Map<UUID, BigDecimal> ordered = stock.liningOrdered();
+        return linings.findAllByOrderBySortOrderAscNameAsc().stream()
+                .map(l -> CatalogueMapper.view(l, StockService.left(l.getStockMetres(), ordered.get(l.getId())))).toList();
     }
 
     public LiningView createLining(LiningInput in) {
         Lining lining = new Lining();
         apply(lining, in, null);
-        return CatalogueMapper.view(linings.saveAndFlush(lining));
+        Lining saved = linings.saveAndFlush(lining);
+        return CatalogueMapper.view(saved, stock.free(saved, null));
     }
 
     public LiningView updateLining(UUID id, LiningInput in) {
@@ -152,7 +173,7 @@ public class CatalogueAdminService {
         apply(lining, in, oldImage);
         Lining saved = linings.saveAndFlush(lining);
         dropReplacedImage(oldImage, saved.getImageId());
-        return CatalogueMapper.view(saved);
+        return CatalogueMapper.view(saved, stock.free(saved, null));
     }
 
     public void deleteLining(UUID id) {
@@ -170,14 +191,18 @@ public class CatalogueAdminService {
         l.setMaterial(in.material());
         l.setQuality(in.quality());
         l.setPattern(in.pattern());
-        l.setBaseColour(in.baseColour().toLowerCase());
+        l.setBaseColour(colourOrPhoto(in.baseColour(), in.imageId(), l.getBaseColour()));
         l.setAccentColour(lower(blankToNull(in.accentColour())));
         l.setColourName(blankToNull(in.colourName()));
         l.setPricePerMetre(in.pricePerMetre());
         l.setImageId(checkedImage(in.imageId(), currentImage));
         l.setDescription(blankToNull(in.description()));
         l.setActive(in.active());
-        l.setSortOrder(in.sortOrder());
+        BigDecimal free = l.getId() == null ? null : stock.free(l, null);
+        if (changed(in.stockMetres(), free)) {
+            l.setStockMetres(in.stockMetres());
+            l.setStockCountedAt(in.stockMetres() == null ? null : Instant.now());
+        }
     }
 
     // ---------- buttons ----------
@@ -215,7 +240,7 @@ public class CatalogueAdminService {
         b.setMaterial(in.material());
         b.setFinish(blankToNull(in.finish()));
         b.setGarment(in.garment() == null ? ButtonUse.SUIT : in.garment());
-        b.setBaseColour(in.baseColour().toLowerCase());
+        b.setBaseColour(colourOrPhoto(in.baseColour(), in.imageId(), b.getBaseColour()));
         b.setRimColour(lower(blankToNull(in.rimColour())));
         b.setColourName(blankToNull(in.colourName()));
         b.setSizeLigne(in.sizeLigne());
@@ -223,7 +248,6 @@ public class CatalogueAdminService {
         b.setImageId(checkedImage(in.imageId(), currentImage));
         b.setDescription(blankToNull(in.description()));
         b.setActive(in.active());
-        b.setSortOrder(in.sortOrder());
     }
 
     // ---------- measurement guides ----------
@@ -274,6 +298,34 @@ public class CatalogueAdminService {
     }
 
     // ---------- helpers ----------
+
+    /** Stored for an item drawn from its photo, which needs no colour of its own. */
+    private static final String NO_COLOUR = "#808080";
+
+    /**
+     * An item with a photo is drawn from the photo, so its colour may be left out; one with no photo needs a colour.
+     * Leaving the colour out keeps the one already stored.
+     */
+    private static String colourOrPhoto(String colour, UUID imageId, String current) {
+        if (colour != null) {
+            return colour.toLowerCase();
+        }
+        if (imageId == null) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT, "Add a photo, or choose a colour to draw it in.");
+        }
+        return current != null ? current : NO_COLOUR;
+    }
+
+    /**
+     * True when staff typed a new stock figure. The form shows the metres free now, so saving it unchanged keeps
+     * counting from the last time it was set; a different figure starts counting again from now.
+     */
+    static boolean changed(BigDecimal typed, BigDecimal freeNow) {
+        if (typed == null || freeNow == null) {
+            return typed != freeNow;
+        }
+        return typed.compareTo(freeNow) != 0;
+    }
 
     /** A picture id must refer to a stored upload; keeping the existing one is always allowed. */
     private UUID checkedImage(UUID requested, UUID current) {

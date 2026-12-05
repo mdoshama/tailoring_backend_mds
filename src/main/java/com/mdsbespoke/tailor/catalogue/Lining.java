@@ -7,6 +7,7 @@ import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Table;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.UUID;
 import lombok.AccessLevel;
 import lombok.Getter;
@@ -64,4 +65,12 @@ public class Lining extends BaseEntity {
 
     @Column(name = "sort_order", nullable = false)
     private int sortOrder;
+
+    /** Metres on the shelf and free for new orders when staff last set it; null when stock is not tracked. */
+    @Column(name = "stock_metres", precision = 8, scale = 2)
+    private BigDecimal stockMetres;
+
+    /** When staff last set {@link #stockMetres}. Orders placed since then are taken off it. */
+    @Column(name = "stock_counted_at")
+    private Instant stockCountedAt;
 }

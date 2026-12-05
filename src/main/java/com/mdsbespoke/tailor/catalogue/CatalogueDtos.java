@@ -28,8 +28,7 @@ public final class CatalogueDtos {
             @NotBlank @Size(max = 80) String name,
             @Size(max = 80) String origin,
             @Size(max = 600) String description,
-            boolean active,
-            @Min(0) @Max(100000) int sortOrder) {
+            boolean active) {
     }
 
     public record FabricInput(
@@ -39,16 +38,22 @@ public final class CatalogueDtos {
             @Size(max = 120) String collection,
             @NotBlank @Size(max = 160) String composition,
             @Min(80) @Max(250) Integer superGrade,
-            @NotNull @Min(100) @Max(800) Integer weightGsm,
+            /** Shirtings: yarn count and ply, e.g. "100/2". */
+            @Size(max = 20) @Pattern(regexp = "^[0-9A-Za-z /x.+-]*$", message = "Use numbers and a slash, for example 100/2.") String yarnCount,
+            /** Missing means a suiting, so an older admin page keeps working. */
+            ClothUse use,
+            @NotNull @Min(60) @Max(800) Integer weightGsm,
             @NotNull Weave weave,
-            @NotBlank @Pattern(regexp = HEX, message = HEX_MSG) String baseColour,
+            /** Optional: the cloth is drawn from its photo. Kept only for an old admin page. */
+            @Pattern(regexp = HEX, message = HEX_MSG) String baseColour,
             @Size(max = 60) String colourName,
             @NotNull Season season,
             @NotNull @DecimalMin("0.00") @DecimalMax("10000000.00") @Digits(integer = 8, fraction = 2) BigDecimal pricePerMetre,
-            UUID imageId,
+            @NotNull(message = "Add a photo of the cloth: the designer draws the garment from it.") UUID imageId,
             @Size(max = 600) String description,
             boolean active,
-            @Min(0) @Max(100000) int sortOrder) {
+            /** Metres free now; null when stock is not tracked. */
+            @DecimalMin("0.00") @DecimalMax("100000.00") @Digits(integer = 6, fraction = 2) BigDecimal stockMetres) {
     }
 
     public record LiningInput(
@@ -58,14 +63,16 @@ public final class CatalogueDtos {
             @NotNull LiningMaterial material,
             @NotNull LiningQuality quality,
             @NotNull LiningPattern pattern,
-            @NotBlank @Pattern(regexp = HEX, message = HEX_MSG) String baseColour,
+            /** Needed only when there is no photo. */
+            @Pattern(regexp = HEX, message = HEX_MSG) String baseColour,
             @Pattern(regexp = HEX, message = HEX_MSG) String accentColour,
             @Size(max = 60) String colourName,
             @NotNull @DecimalMin("0.00") @DecimalMax("10000000.00") @Digits(integer = 8, fraction = 2) BigDecimal pricePerMetre,
             UUID imageId,
             @Size(max = 600) String description,
             boolean active,
-            @Min(0) @Max(100000) int sortOrder) {
+            /** Metres free now; null when stock is not tracked. */
+            @DecimalMin("0.00") @DecimalMax("100000.00") @Digits(integer = 6, fraction = 2) BigDecimal stockMetres) {
     }
 
     public record ButtonInput(
@@ -73,15 +80,15 @@ public final class CatalogueDtos {
             @NotNull ButtonMaterial material,
             @Size(max = 60) String finish,
             ButtonUse garment,
-            @NotBlank @Pattern(regexp = HEX, message = HEX_MSG) String baseColour,
+            /** Needed only when there is no photo. */
+            @Pattern(regexp = HEX, message = HEX_MSG) String baseColour,
             @Pattern(regexp = HEX, message = HEX_MSG) String rimColour,
             @Size(max = 60) String colourName,
             @NotNull @Min(10) @Max(60) Integer sizeLigne,
             @NotNull @DecimalMin("0.00") @DecimalMax("10000000.00") @Digits(integer = 8, fraction = 2) BigDecimal pricePerSet,
             UUID imageId,
             @Size(max = 600) String description,
-            boolean active,
-            @Min(0) @Max(100000) int sortOrder) {
+            boolean active) {
     }
 
     public record MakingPriceInput(
@@ -91,8 +98,7 @@ public final class CatalogueDtos {
             @NotNull @DecimalMin("0.10") @DecimalMax("10.00") @Digits(integer = 2, fraction = 2) BigDecimal clothMetres,
             @NotNull @DecimalMin("0.00") @DecimalMax("10.00") @Digits(integer = 2, fraction = 2) BigDecimal liningMetres,
             @Size(max = 600) String description,
-            boolean active,
-            @Min(0) @Max(100000) int sortOrder) {
+            boolean active) {
     }
 
     public record TrimInput(
@@ -124,15 +130,17 @@ public final class CatalogueDtos {
     }
 
     public record FabricView(UUID id, UUID brandId, String brandName, String name, String bunchCode, String collection,
-                             String composition, Integer superGrade, int weightGsm, Weave weave, String baseColour,
+                             String composition, Integer superGrade, String yarnCount, ClothUse use, int weightGsm, Weave weave, String baseColour,
                              String colourName, Season season, BigDecimal pricePerMetre, String imageUrl,
-                             String thumbUrl, UUID imageId, String description, boolean active, int sortOrder) {
+                             String thumbUrl, UUID imageId, String description, boolean active, int sortOrder,
+                             /** Metres free for new orders; null when stock is not tracked. */
+                             BigDecimal stockMetres) {
     }
 
     public record LiningView(UUID id, String name, String brand, String collection, LiningMaterial material, LiningQuality quality,
                              LiningPattern pattern, String baseColour, String accentColour, String colourName,
                              BigDecimal pricePerMetre, String imageUrl, String thumbUrl, UUID imageId,
-                             String description, boolean active, int sortOrder) {
+                             String description, boolean active, int sortOrder, BigDecimal stockMetres) {
     }
 
     public record ButtonView(UUID id, String name, ButtonMaterial material, String finish, ButtonUse garment,

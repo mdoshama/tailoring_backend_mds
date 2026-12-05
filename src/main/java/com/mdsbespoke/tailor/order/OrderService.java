@@ -4,19 +4,19 @@ import com.mdsbespoke.tailor.admin.AdminUser;
 import com.mdsbespoke.tailor.admin.AdminUserRepository;
 import com.mdsbespoke.tailor.admin.StaffRole;
 import com.mdsbespoke.tailor.catalogue.ButtonStyle;
+import com.mdsbespoke.tailor.catalogue.ButtonUse;
 import com.mdsbespoke.tailor.catalogue.CatalogueRepositories.ButtonRepository;
 import com.mdsbespoke.tailor.catalogue.CatalogueRepositories.FabricRepository;
 import com.mdsbespoke.tailor.catalogue.CatalogueRepositories.LiningRepository;
 import com.mdsbespoke.tailor.catalogue.CatalogueRepositories.MakingPriceRepository;
 import com.mdsbespoke.tailor.catalogue.CatalogueRepositories.MeasurementRepository;
-import com.mdsbespoke.tailor.catalogue.CatalogueRepositories.TrimRepository;
+import com.mdsbespoke.tailor.catalogue.ClothUse;
 import com.mdsbespoke.tailor.catalogue.Construction;
 import com.mdsbespoke.tailor.catalogue.Fabric;
 import com.mdsbespoke.tailor.catalogue.Garment;
 import com.mdsbespoke.tailor.catalogue.Lining;
 import com.mdsbespoke.tailor.catalogue.MakingPrice;
-import com.mdsbespoke.tailor.catalogue.Trim;
-import com.mdsbespoke.tailor.catalogue.TrimKind;
+import com.mdsbespoke.tailor.catalogue.StockService;
 import com.mdsbespoke.tailor.customer.Customer;
 import com.mdsbespoke.tailor.order.OrderDtos.AssigneeInput;
 import com.mdsbespoke.tailor.order.OrderDtos.DashboardView;
@@ -68,11 +68,15 @@ public class OrderService {
     static final String CURRENCY = "USD";
     /** Orders a customer may have waiting for the tailor at once; stops a script filling the queue. */
     static final int MAX_OPEN_ORDERS = 10;
-    /** Garments that can be ordered online today. Add a garment here once its designer exists. */
-    private static final Set<Garment> ORDERABLE = Set.of(Garment.JACKET);
+    /** Garments that can be ordered online today: every garment now has a designer. A new garment is added here once its designer exists. */
+    private static final Set<Garment> ORDERABLE = EnumSet.allOf(Garment.class);
+    /** The most shirts, or pairs of trousers, of one design in an order. */
+    static final int MAX_QUANTITY = 20;
+    /** A shirt monogram is initials: it has to fit on a cuff. */
+    static final int SHIRT_MONOGRAM_MAX = 5;
     /** Keys the server fills in itself from the catalogue; the browser's copies are ignored. */
     private static final Set<String> STOCK_KEYS =
-            Set.of("fabric", "lining", "buttons", "thread", "monoThread", "construction", "monogram");
+            Set.of("fabric", "lining", "buttons", "piping", "thread", "monoThread", "construction", "monogram", "quantity");
 
     /** An order the customer has started or paid for that the workshop has not confirmed yet. */
     private static final Set<OrderStatus> WAITING = EnumSet.of(OrderStatus.PENDING_PAYMENT, OrderStatus.SUBMITTED);
@@ -87,13 +91,13 @@ public class OrderService {
     private final FabricRepository fabrics;
     private final LiningRepository linings;
     private final ButtonRepository buttons;
-    private final TrimRepository trims;
+    private final StockService stock;
     private final MakingPriceRepository making;
     private final MeasurementRepository measurementGuides;
 
     public OrderService(OrderRepository orders, OrderEventRepository events, AdminUserRepository staff,
                         FabricRepository fabrics, LiningRepository linings,
-                        ButtonRepository buttons, TrimRepository trims, MakingPriceRepository making,
+                        ButtonRepository buttons, StockService stock, MakingPriceRepository making,
                         MeasurementRepository measurementGuides) {
         this.orders = orders;
         this.events = events;
@@ -101,7 +105,7 @@ public class OrderService {
         this.fabrics = fabrics;
         this.linings = linings;
         this.buttons = buttons;
-        this.trims = trims;
+        this.stock = stock;
         this.making = making;
         this.measurementGuides = measurementGuides;
     }
@@ -369,29 +373,65 @@ public class OrderService {
         if (!ORDERABLE.contains(in.garment())) {
             throw unprocessable("Online ordering for this garment is not open yet. Please book a fitting.");
         }
-        Construction construction = in.construction();
-        MakingPrice rule = making.findByGarmentAndConstructionAndActiveTrue(in.garment(), construction)
-                .orElseThrow(() -> unprocessable("That construction cannot be ordered online at the moment. Please choose another."));
+        Garment garment = in.garment();
+        // A shirt has no canvas, lining or piping, takes shirtings and shirt buttons, and can be ordered in numbers.
+        boolean shirt = garment == Garment.SHIRT;
+        // Trousers are the same, except that they are cut from suitings and take suit buttons, and have no monogram.
+        boolean trouser = garment == Garment.TROUSER;
+        // A waistcoat has no canvas, piping or monogram either, but its back and inside are cut from a lining.
+        boolean waistcoat = garment == Garment.WAISTCOAT;
+        // None of the three has a construction to choose: each has one making price.
+        // A suit or a three-piece suit is ordered like a jacket: by construction, with a lining, piping and a monogram.
+        boolean standard = shirt || trouser || waistcoat;
+        Construction construction = standard ? Construction.STANDARD : in.construction();
+        if (!standard && construction == Construction.STANDARD) {
+            throw unprocessable("Please choose a construction.");
+        }
+        MakingPrice rule = making.findByGarmentAndConstructionAndActiveTrue(garment, construction)
+                .orElseThrow(() -> unprocessable(shirt
+                        ? "Shirts cannot be ordered online at the moment. Please book a fitting."
+                        : trouser
+                                ? "Trousers cannot be ordered online at the moment. Please book a fitting."
+                                : waistcoat
+                                        ? "Waistcoats cannot be ordered online at the moment. Please book a fitting."
+                                        : "That construction cannot be ordered online at the moment. Please choose another."));
+        ClothUse clothUse = shirt ? ClothUse.SHIRTING : ClothUse.SUITING;
         Fabric fabric = fabrics.findById(in.fabricId())
-                .filter(f -> f.isActive() && f.getBrand().isActive())
+                .filter(f -> f.isActive() && f.getBrand().isActive() && f.getUse() == clothUse)
                 .orElseThrow(() -> unprocessable("The cloth you chose is no longer available. Please choose another."));
-        Lining lining = in.liningId() == null ? null : linings.findById(in.liningId())
+        Lining lining = shirt || trouser || in.liningId() == null ? null : linings.findById(in.liningId())
                 .filter(Lining::isActive)
                 .orElseThrow(() -> unprocessable("The lining you chose is no longer available. Please choose another."));
+        ButtonUse buttonUse = shirt ? ButtonUse.SHIRT : ButtonUse.SUIT;
         ButtonStyle button = in.buttonId() == null ? null : buttons.findById(in.buttonId())
-                .filter(ButtonStyle::isActive)
+                .filter(b -> b.isActive() && b.getGarment() == buttonUse)
                 .orElseThrow(() -> unprocessable("The buttons you chose are no longer available. Please choose again."));
-        Trim holeThread = thread(in.buttonholeThreadId(), TrimKind.BUTTONHOLE_THREAD);
-        String monogram = in.monogram() == null ? "" : in.monogram().trim();
-        Trim monoThread = monogram.isEmpty() ? null : thread(in.monogramThreadId(), TrimKind.MONOGRAM_THREAD);
+        int quantity = (shirt || trouser) && in.quantity() != null ? in.quantity() : 1;
+        BigDecimal times = BigDecimal.valueOf(quantity);
+        BigDecimal clothMetres = rule.getClothMetres().multiply(times);
+        BigDecimal liningMetres = lining == null ? null : rule.getLiningMetres().multiply(times);
+        // Stock the shop tracks must cover this garment. The order being changed gave its metres back above.
+        requireStock(stock.free(fabric, order.getId()), clothMetres,
+                "There is not enough of this cloth left for your order. Please choose another cloth.");
+        if (lining != null && liningMetres.signum() > 0) {
+            requireStock(stock.free(lining, order.getId()), liningMetres,
+                    "There is not enough of this lining left. Please choose another lining.");
+        }
+        // Piping, like the threads, may be any colour and is included in the price.
+        String piping = standard ? null : ThreadColour.normalise(in.pipingColour());
+        // Threads are not stock: the customer may have any colour, and it is included in the price.
+        String holeThread = ThreadColour.normalise(in.buttonholeThreadColour());
+        String monogram = trouser || waistcoat || in.monogram() == null ? "" : in.monogram().trim();
+        if (shirt && monogram.length() > SHIRT_MONOGRAM_MAX) {
+            throw unprocessable("A shirt monogram can have up to " + SHIRT_MONOGRAM_MAX + " characters.");
+        }
+        String monoThread = monogram.isEmpty() ? null : ThreadColour.normalise(in.monogramThreadColour());
 
-        GarmentPricing.Quote quote = GarmentPricing.price(new GarmentPricing.Inputs(
+        GarmentPricing.Quote quote = GarmentPricing.times(GarmentPricing.price(new GarmentPricing.Inputs(
                 rule.getMakingPrice(), rule.getClothMetres(), rule.getLiningMetres(),
                 fabric.getPricePerMetre(),
                 lining == null ? null : lining.getPricePerMetre(),
-                button == null ? null : button.getPricePerSet(),
-                holeThread == null ? null : holeThread.getPrice(),
-                monoThread == null ? null : monoThread.getPrice()));
+                button == null ? null : button.getPricePerSet())), quantity);
         if (quote.total().compareTo(in.expectedTotal()) != 0) {
             // The customer saw a different total. Never charge a price they did not see.
             throw new ResponseStatusException(HttpStatus.CONFLICT,
@@ -399,28 +439,45 @@ public class OrderService {
         }
 
         OrderItem item = new OrderItem(order, 1);
-        item.setGarment(in.garment());
-        item.setTitle(title(in.garment()) + " in " + fabric.getName());
+        item.setGarment(garment);
+        item.setTitle((quantity > 1 ? quantity + (shirt ? " bespoke shirts" : " pairs of bespoke trousers") : title(garment)) + " in " + fabric.getName());
         item.setTotal(quote.total());
+        item.setFabricId(fabric.getId());
+        item.setClothMetres(clothMetres);
+        if (lining != null) {
+            item.setLiningId(lining.getId());
+            item.setLiningMetres(liningMetres);
+        }
         quote.lines().forEach(l -> item.getPriceLines().add(new OrderPriceLine(l.label(), l.amount())));
 
         List<OrderOption> options = item.getOptions();
         options.add(new OrderOption("fabric", "Cloth", fabric.getId().toString(),
                 fabric.getName() + ", " + fabric.getBrand().getName(), fabric.getId()));
-        options.add(new OrderOption("construction", "Construction", construction.name(), label(construction), null));
+        if (shirt || trouser) {
+            String one = shirt ? "1 shirt" : "1 pair";
+            String many = quantity + (shirt ? " shirts" : " pairs");
+            options.add(new OrderOption("quantity", "Quantity", String.valueOf(quantity), quantity == 1 ? one : many, null));
+        } else if (!standard) {
+            options.add(new OrderOption("construction", "Construction", construction.name(), label(construction), null));
+        }
         if (lining != null) {
             options.add(new OrderOption("lining", "Lining", lining.getId().toString(), lining.getName(), lining.getId()));
         }
         if (button != null) {
             options.add(new OrderOption("buttons", "Buttons", button.getId().toString(), button.getName(), button.getId()));
         }
+        if (!standard) {
+            options.add(piping == null
+                    ? new OrderOption("piping", "Piping", "match", "Match the lining", null)
+                    : new OrderOption("piping", "Piping", piping, ThreadColour.describe(piping), null));
+        }
         options.add(holeThread == null
                 ? new OrderOption("thread", "Buttonhole thread", "tonal", "Matched to cloth", null)
-                : new OrderOption("thread", "Buttonhole thread", holeThread.getId().toString(), holeThread.getName(), holeThread.getId()));
+                : new OrderOption("thread", "Buttonhole thread", holeThread, ThreadColour.describe(holeThread), null));
         if (!monogram.isEmpty()) {
             options.add(new OrderOption("monogram", "Monogram", "text", monogram, null));
             if (monoThread != null) {
-                options.add(new OrderOption("monoThread", "Monogram thread", monoThread.getId().toString(), monoThread.getName(), monoThread.getId()));
+                options.add(new OrderOption("monoThread", "Monogram thread", monoThread, ThreadColour.describe(monoThread), null));
             }
         }
         Set<String> seen = new HashSet<>(STOCK_KEYS);
@@ -455,14 +512,11 @@ public class OrderService {
         }
     }
 
-    /** No id means the thread is matched to the cloth, which is always available and never charged. */
-    private Trim thread(UUID id, TrimKind kind) {
-        if (id == null) {
-            return null;
+    /** Null stock means the shop does not track it: there is always enough. */
+    private static void requireStock(BigDecimal free, BigDecimal needed, String message) {
+        if (free != null && free.compareTo(needed) < 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, message);
         }
-        return trims.findById(id)
-                .filter(t -> t.isActive() && t.getKind() == kind)
-                .orElseThrow(() -> unprocessable("The thread colour you chose is no longer available. Please choose again."));
     }
 
     /** The customer's own order, or 404: one customer can never reach another's. */
@@ -496,6 +550,7 @@ public class OrderService {
             case FULL_CANVAS -> "Full canvas";
             case HALF_CANVAS -> "Half canvas";
             case FUSED -> "Fused";
+            case STANDARD -> "Standard";
         };
     }
 

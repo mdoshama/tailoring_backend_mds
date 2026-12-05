@@ -10,6 +10,7 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.UUID;
 import lombok.AccessLevel;
 import lombok.Getter;
@@ -43,6 +44,14 @@ public class Fabric extends BaseEntity {
     @Column(name = "super_grade")
     private Integer superGrade;
 
+    /** Shirtings: the yarn count and ply as the mill writes it, e.g. "100/2". */
+    @Column(name = "yarn_count", length = 20)
+    private String yarnCount;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "cloth_use", nullable = false, length = 12)
+    private ClothUse use = ClothUse.SUITING;
+
     @Column(name = "weight_gsm", nullable = false)
     private int weightGsm;
 
@@ -74,4 +83,12 @@ public class Fabric extends BaseEntity {
 
     @Column(name = "sort_order", nullable = false)
     private int sortOrder;
+
+    /** Metres on the shelf and free for new orders when staff last set it; null when stock is not tracked. */
+    @Column(name = "stock_metres", precision = 8, scale = 2)
+    private BigDecimal stockMetres;
+
+    /** When staff last set {@link #stockMetres}. Orders placed since then are taken off it. */
+    @Column(name = "stock_counted_at")
+    private Instant stockCountedAt;
 }

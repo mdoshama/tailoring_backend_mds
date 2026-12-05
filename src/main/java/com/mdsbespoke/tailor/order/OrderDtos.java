@@ -6,6 +6,8 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
@@ -62,9 +64,14 @@ public final class OrderDtos {
             @NotNull UUID fabricId,
             UUID liningId,
             UUID buttonId,
-            UUID buttonholeThreadId,
-            UUID monogramThreadId,
+            /** Any colour the customer likes; null for piping cut from the lining. Included in the price. */
+            @Pattern(regexp = ThreadColour.PATTERN, message = "Choose a colour for the piping.") String pipingColour,
+            /** Any colour the customer likes; null for thread matched to the cloth. */
+            @Pattern(regexp = ThreadColour.PATTERN, message = "Choose a colour for the buttonhole thread.") String buttonholeThreadColour,
+            @Pattern(regexp = ThreadColour.PATTERN, message = "Choose a colour for the monogram thread.") String monogramThreadColour,
             @Size(max = 12) @Pattern(regexp = "^[A-Za-z0-9 .&-]*$", message = "Use letters, numbers, spaces and . & - only.") String monogram,
+            /** How many of this garment, all alike. Missing means one. Only shirts and trousers are ordered in numbers. */
+            @Min(1) @Max(OrderService.MAX_QUANTITY) Integer quantity,
             @NotNull @Size(max = 60) List<@Valid @NotNull OptionInput> options,
             @NotNull MeasurementMode measurementMode,
             @NotNull LengthUnit measurementUnit,

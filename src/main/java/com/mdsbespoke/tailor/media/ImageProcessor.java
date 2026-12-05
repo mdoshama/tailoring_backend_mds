@@ -22,7 +22,7 @@ import javax.imageio.stream.MemoryCacheImageOutputStream;
  */
 final class ImageProcessor {
 
-    static final int MAX_SIDE = 2000;
+    static final int MAX_SIDE = 2560;
     static final int THUMB_SIDE = 480;
     static final int MIN_SIDE = 200;
     /** Rejects "decompression bombs": small files that expand to enormous bitmaps. */

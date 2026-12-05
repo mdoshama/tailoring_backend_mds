@@ -15,13 +15,20 @@ import org.springframework.validation.annotation.Validated;
 @Validated
 @ConfigurationProperties(prefix = "app")
 public record AppProperties(@Valid @NotNull Cors cors, @Valid @NotNull Media media, Admin admin, Mail mail,
-                            Stripe stripe, String publicUrl, Checkout checkout) {
+                            Stripe stripe, String publicUrl, Checkout checkout, Cloudinary cloudinary) {
 
     /** Browser origins allowed to call the API, e.g. https://mdsbespoke.com. Never "*". */
     public record Cors(@NotEmpty List<@NotBlank String> allowedOrigins) {
     }
 
-    /** Where uploaded pictures are stored. Use a persistent volume in production. */
+    /**
+     * Cloudinary, where the shop's photos are kept. The cloud name, API key and API secret come from the
+     * environment only. With any of them empty, photos are kept in the uploads folder instead.
+     */
+    public record Cloudinary(String cloudName, String apiKey, String apiSecret, String folder) {
+    }
+
+    /** Where uploaded pictures are stored when Cloudinary is not set up (a developer's machine). */
     public record Media(@NotBlank String directory) {
     }
 

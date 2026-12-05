@@ -5,6 +5,7 @@ import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import com.mdsbespoke.tailor.media.InvalidImageException;
+import com.mdsbespoke.tailor.media.MediaStoreException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.http.HttpHeaders;
@@ -51,6 +52,14 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     ProblemDetail handleInvalidImage(InvalidImageException ex) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_CONTENT, ex.getMessage());
         problem.setTitle("Picture rejected");
+        return problem;
+    }
+
+    @ExceptionHandler(MediaStoreException.class)
+    ProblemDetail handleMediaStore(MediaStoreException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_GATEWAY,
+                "The photo could not be stored just now. Please try again in a moment.");
+        problem.setTitle("Photo store unavailable");
         return problem;
     }
 

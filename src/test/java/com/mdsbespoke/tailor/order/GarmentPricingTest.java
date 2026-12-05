@@ -13,20 +13,20 @@ class GarmentPricingTest {
     }
 
     @Test
-    void addsClothLiningButtonsThreadsAndMaking() {
+    void addsClothLiningButtonsAndMaking() {
         GarmentPricing.Quote quote = GarmentPricing.price(new GarmentPricing.Inputs(
-                bd("450.00"), bd("1.80"), bd("1.20"), bd("95.00"), bd("18.00"), bd("25.00"), bd("10.00"), bd("15.00")));
+                bd("450.00"), bd("1.80"), bd("1.20"), bd("95.00"), bd("18.00"), bd("25.00")));
 
-        assertEquals(List.of("Cloth, 1.8 m", "Lining, 1.2 m", "Buttons", "Buttonhole thread", "Monogram", "Making"),
+        assertEquals(List.of("Cloth, 1.8 m", "Lining, 1.2 m", "Buttons", "Making"),
                 quote.lines().stream().map(GarmentPricing.Line::label).toList());
-        // 171.00 + 21.60 + 25.00 + 10.00 + 15.00 + 450.00
-        assertEquals(bd("692.60"), quote.total());
+        // 171.00 + 21.60 + 25.00 + 450.00
+        assertEquals(bd("667.60"), quote.total());
     }
 
     @Test
-    void includedItemsStayOnTheBillAtZeroAndFreeThreadsAreLeftOff() {
+    void includedItemsStayOnTheBillAtZero() {
         GarmentPricing.Quote quote = GarmentPricing.price(new GarmentPricing.Inputs(
-                bd("400.00"), bd("2.00"), bd("1.00"), bd("80.00"), bd("0.00"), bd("0.00"), bd("0.00"), null));
+                bd("400.00"), bd("2.00"), bd("1.00"), bd("80.00"), bd("0.00"), bd("0.00")));
 
         assertEquals(List.of("Cloth, 2 m", "Lining, 1 m", "Buttons", "Making"),
                 quote.lines().stream().map(GarmentPricing.Line::label).toList());
@@ -37,7 +37,7 @@ class GarmentPricingTest {
     @Test
     void leavesOutLiningAndButtonsThatWereNotChosen() {
         GarmentPricing.Quote quote = GarmentPricing.price(new GarmentPricing.Inputs(
-                bd("300.00"), bd("1.75"), bd("1.10"), bd("61.99"), null, null, null, null));
+                bd("300.00"), bd("1.75"), bd("1.10"), bd("61.99"), null, null));
 
         assertEquals(2, quote.lines().size());
         // 61.99 x 1.75 = 108.4825, rounded half up to the cent
@@ -48,9 +48,23 @@ class GarmentPricingTest {
     @Test
     void roundsHalfCentsUp() {
         GarmentPricing.Quote quote = GarmentPricing.price(new GarmentPricing.Inputs(
-                bd("0.00"), bd("1.50"), bd("0.00"), bd("33.33"), null, null, null, null));
+                bd("0.00"), bd("1.50"), bd("0.00"), bd("33.33"), null, null));
 
         // 33.33 x 1.5 = 49.995
         assertEquals(bd("50.00"), quote.lines().get(0).amount());
+    }
+
+    @Test
+    void severalAlikeMultiplyEveryLineAndTheTotal() {
+        GarmentPricing.Quote one = GarmentPricing.price(new GarmentPricing.Inputs(
+                bd("90.00"), bd("2.00"), bd("0.00"), bd("33.33"), null, bd("12.50")));
+        GarmentPricing.Quote three = GarmentPricing.times(one, 3);
+
+        assertEquals(List.of("Cloth, 2 m x 3", "Buttons x 3", "Making x 3"),
+                three.lines().stream().map(GarmentPricing.Line::label).toList());
+        // (66.66 + 12.50 + 90.00) x 3
+        assertEquals(bd("507.48"), three.total());
+        assertEquals(three.total(), three.lines().stream().map(GarmentPricing.Line::amount).reduce(BigDecimal.ZERO, BigDecimal::add));
+        assertEquals(one, GarmentPricing.times(one, 1));
     }
 }

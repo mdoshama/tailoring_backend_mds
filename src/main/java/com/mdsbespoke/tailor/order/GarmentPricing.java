@@ -7,7 +7,8 @@ import java.util.List;
 
 /**
  * The price of one garment, worked out only from the shop's own figures:
- * cloth per metre x cloth metres + lining per metre x lining metres + buttons + threads + making.
+ * cloth per metre x cloth metres + lining per metre x lining metres + buttons + making.
+ * Piping, thread colours and the monogram are included in the making price, in any colour.
  * The designer in the browser shows the same sum; this one is the price the order is placed at.
  * Plain Java with no framework, so it is easy to test.
  */
@@ -21,8 +22,7 @@ public final class GarmentPricing {
 
     /** Null means "not chosen" (no line); zero means "included" (a line of 0.00). */
     public record Inputs(BigDecimal makingPrice, BigDecimal clothMetres, BigDecimal liningMetres,
-                         BigDecimal clothPerMetre, BigDecimal liningPerMetre, BigDecimal buttonsPerSet,
-                         BigDecimal buttonholeThread, BigDecimal monogramThread) {
+                         BigDecimal clothPerMetre, BigDecimal liningPerMetre, BigDecimal buttonsPerSet) {
     }
 
     private GarmentPricing() {
@@ -37,15 +37,24 @@ public final class GarmentPricing {
         if (in.buttonsPerSet() != null) {
             lines.add(new Line("Buttons", money(in.buttonsPerSet())));
         }
-        if (in.buttonholeThread() != null && in.buttonholeThread().signum() > 0) {
-            lines.add(new Line("Buttonhole thread", money(in.buttonholeThread())));
-        }
-        if (in.monogramThread() != null && in.monogramThread().signum() > 0) {
-            lines.add(new Line("Monogram", money(in.monogramThread())));
-        }
         lines.add(new Line("Making", money(in.makingPrice())));
         BigDecimal total = lines.stream().map(Line::amount).reduce(BigDecimal.ZERO, BigDecimal::add);
         return new Quote(List.copyOf(lines), money(total));
+    }
+
+    /**
+     * The same garment made several times: every line and the total are multiplied, and each line says so
+     * ("Cloth, 2 m x 3"). One garment is returned unchanged.
+     */
+    public static Quote times(Quote one, int quantity) {
+        if (quantity <= 1) {
+            return one;
+        }
+        BigDecimal n = BigDecimal.valueOf(quantity);
+        List<Line> lines = one.lines().stream()
+                .map(l -> new Line(l.label() + " x " + quantity, money(l.amount().multiply(n))))
+                .toList();
+        return new Quote(lines, money(one.total().multiply(n)));
     }
 
     static BigDecimal money(BigDecimal value) {

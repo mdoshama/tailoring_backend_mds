@@ -12,7 +12,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
-/** A finishing trim the customer can choose, such as a buttonhole or monogram thread colour. */
+/** A finishing trim the shop stocks and the customer can choose, such as a piping colour. */
 @Getter
 @Setter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)

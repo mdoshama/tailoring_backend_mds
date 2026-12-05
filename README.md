@@ -59,9 +59,9 @@ Pictures uploaded but never saved with an item stay on disk until cleaned up. Th
 ## Orders, pricing and measurements
 
 **Placing an order.** A signed-in customer posts their design to `POST /api/v1/me/orders`. The browser sends
-stock by id only (cloth, lining, buttons, threads) plus the style choices, measurements and delivery details.
+stock by id only (cloth, lining, buttons, piping) plus the style choices, measurements and delivery details.
 The server reads every name and price from the catalogue, works out the bill itself
-(`GarmentPricing`: cloth per metre x cloth metres + lining per metre x lining metres + buttons + threads + making)
+(`GarmentPricing`: cloth per metre x cloth metres + lining per metre x lining metres + buttons + piping + making)
 and refuses the order with 409 if its total differs from the total the customer was shown. An item priced at 0
 is "included". Everything is then copied into the order, so later catalogue changes never alter it.
 
@@ -89,6 +89,14 @@ admin portal, build its designer in the app, and add it to `OrderService.ORDERAB
 an optional picture and a sensible range in centimetres. Staff manage it at Admin → Measurements; the seven jacket
 measurements are seeded by `V4__measurements_and_orders.sql`. Customers may type inches or centimetres; values are
 stored in centimetres and checked against the range on the server.
+
+**Shirts.** A shirt is ordered through the same calls with `garment: SHIRT`. It differs from a jacket in five ways, all
+decided in `OrderService.buildItem`: its cloth must be a shirting (`fabric.cloth_use`), its buttons shirt buttons, it has no
+construction to choose (its one making price is the `SHIRT` / `STANDARD` row), no lining or piping, and it may be ordered
+several alike (`quantity`, 1 to 20): every bill line and the total are multiplied (`GarmentPricing.times`) and the number is
+stored as the `quantity` choice. A shirt monogram has at most 5 characters. Shirts cannot be ordered until staff add and
+switch on the shirt making price (Admin → Making prices) and at least one shirting. The nine shirt measurements are seeded
+by `V9__shirtings_and_shirt_orders.sql`.
 
 **Not built yet.** Orders with more than one garment (the tables allow it; the API takes one), partial refunds,
 and emails when an order moves from step to step (a confirmation is sent when it is paid).

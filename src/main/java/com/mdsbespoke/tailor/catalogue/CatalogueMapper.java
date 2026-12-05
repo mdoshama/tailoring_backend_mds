@@ -7,6 +7,7 @@ import com.mdsbespoke.tailor.catalogue.CatalogueDtos.LiningView;
 import com.mdsbespoke.tailor.catalogue.CatalogueDtos.MakingPriceView;
 import com.mdsbespoke.tailor.catalogue.CatalogueDtos.MeasurementDefView;
 import com.mdsbespoke.tailor.catalogue.CatalogueDtos.TrimView;
+import java.math.BigDecimal;
 import java.util.UUID;
 
 final class CatalogueMapper {
@@ -18,19 +19,20 @@ final class CatalogueMapper {
         return new BrandView(b.getId(), b.getName(), b.getOrigin(), b.getDescription(), b.isActive(), b.getSortOrder());
     }
 
-    static FabricView view(Fabric f) {
+    /** {@code free} is the metres still free for new orders (see {@link StockService}); null when not tracked. */
+    static FabricView view(Fabric f, BigDecimal free) {
         FabricBrand b = f.getBrand();
         return new FabricView(f.getId(), b.getId(), b.getName(), f.getName(), f.getBunchCode(), f.getCollection(),
-                f.getComposition(), f.getSuperGrade(), f.getWeightGsm(), f.getWeave(), f.getBaseColour(),
+                f.getComposition(), f.getSuperGrade(), f.getYarnCount(), f.getUse(), f.getWeightGsm(), f.getWeave(), f.getBaseColour(),
                 f.getColourName(), f.getSeason(), f.getPricePerMetre(), url(f.getImageId(), false),
-                url(f.getImageId(), true), f.getImageId(), f.getDescription(), f.isActive(), f.getSortOrder());
+                url(f.getImageId(), true), f.getImageId(), f.getDescription(), f.isActive(), f.getSortOrder(), free);
     }
 
-    static LiningView view(Lining l) {
+    static LiningView view(Lining l, BigDecimal free) {
         return new LiningView(l.getId(), l.getName(), l.getBrand(), l.getCollection(), l.getMaterial(), l.getQuality(), l.getPattern(),
                 l.getBaseColour(), l.getAccentColour(), l.getColourName(), l.getPricePerMetre(),
                 url(l.getImageId(), false), url(l.getImageId(), true), l.getImageId(), l.getDescription(),
-                l.isActive(), l.getSortOrder());
+                l.isActive(), l.getSortOrder(), free);
     }
 
     static ButtonView view(ButtonStyle b) {

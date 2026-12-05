@@ -16,6 +16,7 @@ import jakarta.persistence.Table;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -56,6 +57,20 @@ public class OrderItem extends BaseEntity {
 
     @Column(name = "total", nullable = false, precision = 12, scale = 2)
     private BigDecimal total;
+
+    /** The cloth this garment is cut from, and how many metres it takes (times the quantity). For stock. */
+    @Column(name = "fabric_id")
+    private UUID fabricId;
+
+    @Column(name = "cloth_metres", precision = 8, scale = 2)
+    private BigDecimal clothMetres;
+
+    /** The lining, and its metres, when the garment has one. */
+    @Column(name = "lining_id")
+    private UUID liningId;
+
+    @Column(name = "lining_metres", precision = 8, scale = 2)
+    private BigDecimal liningMetres;
 
     @ElementCollection
     @CollectionTable(name = "order_item_option", joinColumns = @JoinColumn(name = "item_id"))

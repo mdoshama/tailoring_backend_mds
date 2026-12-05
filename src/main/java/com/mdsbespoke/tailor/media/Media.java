@@ -8,7 +8,11 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
-/** Metadata for one uploaded image (a full-size JPEG and a thumbnail are stored on disk). */
+/**
+ * One uploaded image. The picture itself is never in the database: it is kept in Cloudinary
+ * (then {@link #cloudPublicId} says where), or, when Cloudinary is not set up, as two JPEG files
+ * in the uploads folder.
+ */
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @Entity
@@ -30,11 +34,28 @@ public class Media extends BaseEntity {
     @Column(name = "thumb_size_bytes", nullable = false)
     private long thumbSizeBytes;
 
+    /** The photo's name in Cloudinary; null while it is kept in the uploads folder. */
+    @Column(name = "cloud_public_id", length = 200)
+    private String cloudPublicId;
+
+    /** The version Cloudinary gave the upload; part of the photo's address. */
+    @Column(name = "cloud_version")
+    private Long cloudVersion;
+
     public Media(String sha256, int width, int height, long sizeBytes, long thumbSizeBytes) {
         this.sha256 = sha256;
         this.width = width;
         this.height = height;
         this.sizeBytes = sizeBytes;
         this.thumbSizeBytes = thumbSizeBytes;
+    }
+
+    public boolean inCloud() {
+        return cloudPublicId != null && cloudVersion != null;
+    }
+
+    void movedToCloud(String publicId, long version) {
+        this.cloudPublicId = publicId;
+        this.cloudVersion = version;
     }
 }

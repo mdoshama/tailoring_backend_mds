@@ -13,7 +13,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
-/** Staff-side pricing rules (making charges per construction) and trims (thread colours). */
+/** Staff-side pricing rules (making charges per construction) and trims (the piping colours the shop stocks). */
 @Service
 @Transactional
 public class PricingAdminService {
@@ -28,7 +28,7 @@ public class PricingAdminService {
 
     @Transactional(readOnly = true)
     public List<MakingPriceView> listMaking() {
-        return making.findAllByOrderByGarmentAscSortOrderAsc().stream().map(CatalogueMapper::view).toList();
+        return making.findAllByOrderByGarmentAscConstructionAsc().stream().map(CatalogueMapper::view).toList();
     }
 
     public MakingPriceView createMaking(MakingPriceInput in) {
@@ -55,7 +55,6 @@ public class PricingAdminService {
         m.setLiningMetres(in.liningMetres());
         m.setDescription(in.description() == null || in.description().isBlank() ? null : in.description().trim());
         m.setActive(in.active());
-        m.setSortOrder(in.sortOrder());
     }
 
     @Transactional(readOnly = true)
