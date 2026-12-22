@@ -6,7 +6,6 @@ import com.mdsbespoke.tailor.catalogue.CatalogueRepositories.BrandRepository;
 import com.mdsbespoke.tailor.catalogue.CatalogueRepositories.ButtonRepository;
 import com.mdsbespoke.tailor.catalogue.CatalogueRepositories.FabricRepository;
 import com.mdsbespoke.tailor.catalogue.CatalogueRepositories.LiningRepository;
-import com.mdsbespoke.tailor.catalogue.CatalogueRepositories.MakingPriceRepository;
 import com.mdsbespoke.tailor.catalogue.CatalogueRepositories.MeasurementRepository;
 import com.mdsbespoke.tailor.catalogue.CatalogueRepositories.TrimRepository;
 import java.math.BigDecimal;
@@ -28,16 +27,16 @@ public class PublicCatalogueController {
     private final FabricRepository fabrics;
     private final LiningRepository linings;
     private final ButtonRepository buttons;
-    private final MakingPriceRepository making;
+    private final PriceBook prices;
     private final TrimRepository trims;
     private final MeasurementRepository measurements;
     private final StockService stock;
 
     public PublicCatalogueController(BrandRepository brands, FabricRepository fabrics, LiningRepository linings,
-                                     ButtonRepository buttons, MakingPriceRepository making, TrimRepository trims,
+                                     ButtonRepository buttons, PriceBook prices, TrimRepository trims,
                                      MeasurementRepository measurements, StockService stock) {
         this.stock = stock;
-        this.making = making;
+        this.prices = prices;
         this.trims = trims;
         this.measurements = measurements;
         this.brands = brands;
@@ -59,7 +58,7 @@ public class PublicCatalogueController {
                 linings.findAllByActiveTrueOrderBySortOrderAscNameAsc().stream()
                         .map(l -> CatalogueMapper.view(l, StockService.left(l.getStockMetres(), liningOrdered.get(l.getId())))).toList(),
                 buttons.findAllByActiveTrueOrderBySortOrderAscNameAsc().stream().map(CatalogueMapper::view).toList(),
-                making.findAllByActiveTrueOrderByGarmentAscConstructionAsc().stream().map(CatalogueMapper::view).toList(),
+                prices.forCustomers(),
                 trims.findAllByActiveTrueOrderByKindAscSortOrderAscNameAsc().stream().map(CatalogueMapper::view).toList(),
                 measurements.findAllByActiveTrueOrderByGarmentAscSortOrderAscNameAsc().stream().map(CatalogueMapper::view).toList());
         // No caching: cloth staff switch on must show the next time a customer opens the designer.

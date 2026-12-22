@@ -1,7 +1,10 @@
 package com.mdsbespoke.tailor.catalogue;
 
-import com.mdsbespoke.tailor.catalogue.CatalogueDtos.MakingPriceInput;
-import com.mdsbespoke.tailor.catalogue.CatalogueDtos.MakingPriceView;
+import com.mdsbespoke.tailor.catalogue.CatalogueDtos.CanvasPriceInput;
+import com.mdsbespoke.tailor.catalogue.CatalogueDtos.CanvasPriceView;
+import com.mdsbespoke.tailor.catalogue.CatalogueDtos.GarmentPriceInput;
+import com.mdsbespoke.tailor.catalogue.CatalogueDtos.GarmentPriceView;
+import com.mdsbespoke.tailor.catalogue.CatalogueDtos.PricesView;
 import com.mdsbespoke.tailor.catalogue.CatalogueDtos.TrimInput;
 import com.mdsbespoke.tailor.catalogue.CatalogueDtos.TrimView;
 import jakarta.validation.Valid;
@@ -18,7 +21,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Staff-only pricing rules and trims. Protected by the /api/v1/admin/** rule in SecurityConfig. */
+/** Staff-only prices (one per garment, one per canvas) and trims. Protected by the /api/v1/admin/** rule in SecurityConfig. */
 @RestController
 @RequestMapping("/api/v1/admin/catalogue")
 public class AdminPricingController {
@@ -29,26 +32,19 @@ public class AdminPricingController {
         this.service = service;
     }
 
-    @GetMapping("/making")
-    List<MakingPriceView> making() {
-        return service.listMaking();
+    @GetMapping("/prices")
+    PricesView prices() {
+        return service.prices();
     }
 
-    @PostMapping("/making")
-    @ResponseStatus(HttpStatus.CREATED)
-    MakingPriceView createMaking(@Valid @RequestBody MakingPriceInput in) {
-        return service.createMaking(in);
+    @PutMapping("/prices/garments/{garment}")
+    GarmentPriceView updateGarment(@PathVariable Garment garment, @Valid @RequestBody GarmentPriceInput in) {
+        return service.updateGarment(garment, in);
     }
 
-    @PutMapping("/making/{id}")
-    MakingPriceView updateMaking(@PathVariable UUID id, @Valid @RequestBody MakingPriceInput in) {
-        return service.updateMaking(id, in);
-    }
-
-    @DeleteMapping("/making/{id}")
-    @ResponseStatus(HttpStatus.NO_CONTENT)
-    void deleteMaking(@PathVariable UUID id) {
-        service.deleteMaking(id);
+    @PutMapping("/prices/canvases/{construction}")
+    CanvasPriceView updateCanvas(@PathVariable Construction construction, @Valid @RequestBody CanvasPriceInput in) {
+        return service.updateCanvas(construction, in);
     }
 
     @GetMapping("/trims")

@@ -4,7 +4,8 @@ import com.mdsbespoke.tailor.catalogue.CatalogueDtos.BrandView;
 import com.mdsbespoke.tailor.catalogue.CatalogueDtos.ButtonView;
 import com.mdsbespoke.tailor.catalogue.CatalogueDtos.FabricView;
 import com.mdsbespoke.tailor.catalogue.CatalogueDtos.LiningView;
-import com.mdsbespoke.tailor.catalogue.CatalogueDtos.MakingPriceView;
+import com.mdsbespoke.tailor.catalogue.CatalogueDtos.CanvasPriceView;
+import com.mdsbespoke.tailor.catalogue.CatalogueDtos.GarmentPriceView;
 import com.mdsbespoke.tailor.catalogue.CatalogueDtos.MeasurementDefView;
 import com.mdsbespoke.tailor.catalogue.CatalogueDtos.TrimView;
 import java.math.BigDecimal;
@@ -36,14 +37,18 @@ final class CatalogueMapper {
     }
 
     static ButtonView view(ButtonStyle b) {
-        return new ButtonView(b.getId(), b.getName(), b.getMaterial(), b.getFinish(), b.getGarment(), b.getBaseColour(), b.getRimColour(),
+        return new ButtonView(b.getId(), b.getName(), b.getCollection(), b.getMaterial(), b.getFinish(), b.getGarment(), b.getBaseColour(), b.getRimColour(),
                 b.getColourName(), b.getSizeLigne(), b.getPricePerSet(), url(b.getImageId(), false),
                 url(b.getImageId(), true), b.getImageId(), b.getDescription(), b.isActive(), b.getSortOrder());
     }
 
-    static MakingPriceView view(MakingPrice m) {
-        return new MakingPriceView(m.getId(), m.getGarment(), m.getConstruction(), m.getMakingPrice(),
-                m.getClothMetres(), m.getLiningMetres(), m.getDescription(), m.isActive(), m.getSortOrder());
+    static GarmentPriceView view(GarmentPrice g) {
+        return new GarmentPriceView(g.getGarment(), g.getMakingPrice(), g.getClothMetres(), g.getLiningMetres(), g.isActive(),
+                PriceBook.WITH_CANVAS.contains(g.getGarment()), PriceBook.WITH_LINING.contains(g.getGarment()));
+    }
+
+    static CanvasPriceView view(CanvasPrice c) {
+        return new CanvasPriceView(c.getConstruction(), c.getPrice(), c.isActive());
     }
 
     static TrimView view(Trim t) {

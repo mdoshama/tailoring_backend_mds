@@ -3,6 +3,7 @@ package com.mdsbespoke.tailor.order;
 import com.mdsbespoke.tailor.customer.CurrentCustomer;
 import com.mdsbespoke.tailor.order.OrderDtos.CashOrderInput;
 import com.mdsbespoke.tailor.order.OrderDtos.CheckoutLink;
+import com.mdsbespoke.tailor.order.OrderDtos.ContactInput;
 import com.mdsbespoke.tailor.order.OrderDtos.OrderInput;
 import com.mdsbespoke.tailor.order.OrderDtos.OrderSummary;
 import com.mdsbespoke.tailor.order.OrderDtos.OrderView;
@@ -10,7 +11,9 @@ import jakarta.validation.Valid;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -48,15 +51,33 @@ public class CustomerOrderController {
         return service.getOwn(current.require(authentication), id);
     }
 
-    @PostMapping
-    @ResponseStatus(HttpStatus.CREATED)
-    OrderView place(@Valid @RequestBody OrderInput in, Authentication authentication) {
-        return service.place(current.require(authentication), in);
+    /** The customer's bag: 200 with the order, or 204 when the bag is empty. */
+    @GetMapping("/bag")
+    ResponseEntity<OrderView> bag(Authentication authentication) {
+        return service.bag(current.require(authentication)).map(ResponseEntity::ok).orElseGet(() -> ResponseEntity.noContent().build());
     }
 
-    @PutMapping("/{id}")
-    OrderView change(@PathVariable UUID id, @Valid @RequestBody OrderInput in, Authentication authentication) {
-        return service.change(current.require(authentication), id, in);
+    @PostMapping("/bag/items")
+    @ResponseStatus(HttpStatus.CREATED)
+    OrderView addToBag(@Valid @RequestBody OrderInput in, Authentication authentication) {
+        return service.addToBag(current.require(authentication), in);
+    }
+
+    @PutMapping("/{id}/items/{itemId}")
+    OrderView changeItem(@PathVariable UUID id, @PathVariable UUID itemId, @Valid @RequestBody OrderInput in, Authentication authentication) {
+        return service.changeItem(current.require(authentication), id, itemId, in);
+    }
+
+    /** 200 with what is left of the order, or 204 when the bag's last garment was removed and the bag is gone. */
+    @DeleteMapping("/{id}/items/{itemId}")
+    ResponseEntity<OrderView> removeItem(@PathVariable UUID id, @PathVariable UUID itemId, Authentication authentication) {
+        return service.removeItem(current.require(authentication), id, itemId).map(ResponseEntity::ok).orElseGet(() -> ResponseEntity.noContent().build());
+    }
+
+    /** New delivery details for a placed order, until the tailor confirms it. */
+    @PutMapping("/{id}/contact")
+    OrderView changeContact(@PathVariable UUID id, @Valid @RequestBody ContactInput in, Authentication authentication) {
+        return service.changeContact(current.require(authentication), id, in);
     }
 
     /** Opens (or reopens) the payment page for an unpaid order and returns its address. */

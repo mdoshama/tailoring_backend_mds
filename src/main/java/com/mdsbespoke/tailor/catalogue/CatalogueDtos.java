@@ -36,18 +36,19 @@ public final class CatalogueDtos {
             @NotBlank @Size(max = 120) String name,
             @Size(max = 60) String bunchCode,
             @Size(max = 120) String collection,
-            @NotBlank @Size(max = 160) String composition,
+            /** Optional technical details: staff enter a cloth by brand, number, book, description and price. */
+            @Size(max = 160) String composition,
             @Min(80) @Max(250) Integer superGrade,
             /** Shirtings: yarn count and ply, e.g. "100/2". */
             @Size(max = 20) @Pattern(regexp = "^[0-9A-Za-z /x.+-]*$", message = "Use numbers and a slash, for example 100/2.") String yarnCount,
             /** Missing means a suiting, so an older admin page keeps working. */
             ClothUse use,
-            @NotNull @Min(60) @Max(800) Integer weightGsm,
-            @NotNull Weave weave,
+            @Min(60) @Max(800) Integer weightGsm,
+            Weave weave,
             /** Optional: the cloth is drawn from its photo. Kept only for an old admin page. */
             @Pattern(regexp = HEX, message = HEX_MSG) String baseColour,
             @Size(max = 60) String colourName,
-            @NotNull Season season,
+            Season season,
             @NotNull @DecimalMin("0.00") @DecimalMax("10000000.00") @Digits(integer = 8, fraction = 2) BigDecimal pricePerMetre,
             @NotNull(message = "Add a photo of the cloth: the designer draws the garment from it.") UUID imageId,
             @Size(max = 600) String description,
@@ -60,9 +61,10 @@ public final class CatalogueDtos {
             @NotBlank @Size(max = 120) String name,
             @Size(max = 80) String brand,
             @Size(max = 120) String collection,
-            @NotNull LiningMaterial material,
-            @NotNull LiningQuality quality,
-            @NotNull LiningPattern pattern,
+            /** Optional: a lining is entered by number, book, description and price. */
+            LiningMaterial material,
+            LiningQuality quality,
+            LiningPattern pattern,
             /** Needed only when there is no photo. */
             @Pattern(regexp = HEX, message = HEX_MSG) String baseColour,
             @Pattern(regexp = HEX, message = HEX_MSG) String accentColour,
@@ -77,27 +79,34 @@ public final class CatalogueDtos {
 
     public record ButtonInput(
             @NotBlank @Size(max = 120) String name,
-            @NotNull ButtonMaterial material,
+            /** The book or card the button comes from. */
+            @Size(max = 120) String collection,
+            /** Optional: a button is entered by number, book, description and price. */
+            ButtonMaterial material,
             @Size(max = 60) String finish,
             ButtonUse garment,
             /** Needed only when there is no photo. */
             @Pattern(regexp = HEX, message = HEX_MSG) String baseColour,
             @Pattern(regexp = HEX, message = HEX_MSG) String rimColour,
             @Size(max = 60) String colourName,
-            @NotNull @Min(10) @Max(60) Integer sizeLigne,
+            @Min(10) @Max(60) Integer sizeLigne,
             @NotNull @DecimalMin("0.00") @DecimalMax("10000000.00") @Digits(integer = 8, fraction = 2) BigDecimal pricePerSet,
             UUID imageId,
             @Size(max = 600) String description,
             boolean active) {
     }
 
-    public record MakingPriceInput(
-            @NotNull Garment garment,
-            @NotNull Construction construction,
+    /** The making charge of one garment and what a regular size takes. */
+    public record GarmentPriceInput(
             @NotNull @DecimalMin("0.00") @DecimalMax("10000000.00") @Digits(integer = 8, fraction = 2) BigDecimal makingPrice,
             @NotNull @DecimalMin("0.10") @DecimalMax("10.00") @Digits(integer = 2, fraction = 2) BigDecimal clothMetres,
             @NotNull @DecimalMin("0.00") @DecimalMax("10.00") @Digits(integer = 2, fraction = 2) BigDecimal liningMetres,
-            @Size(max = 600) String description,
+            boolean active) {
+    }
+
+    /** What one canvas adds to the making charge; 0 when it is included. */
+    public record CanvasPriceInput(
+            @NotNull @DecimalMin("0.00") @DecimalMax("10000000.00") @Digits(integer = 8, fraction = 2) BigDecimal price,
             boolean active) {
     }
 
@@ -130,7 +139,7 @@ public final class CatalogueDtos {
     }
 
     public record FabricView(UUID id, UUID brandId, String brandName, String name, String bunchCode, String collection,
-                             String composition, Integer superGrade, String yarnCount, ClothUse use, int weightGsm, Weave weave, String baseColour,
+                             String composition, Integer superGrade, String yarnCount, ClothUse use, Integer weightGsm, Weave weave, String baseColour,
                              String colourName, Season season, BigDecimal pricePerMetre, String imageUrl,
                              String thumbUrl, UUID imageId, String description, boolean active, int sortOrder,
                              /** Metres free for new orders; null when stock is not tracked. */
@@ -143,15 +152,31 @@ public final class CatalogueDtos {
                              String description, boolean active, int sortOrder, BigDecimal stockMetres) {
     }
 
-    public record ButtonView(UUID id, String name, ButtonMaterial material, String finish, ButtonUse garment,
+    public record ButtonView(UUID id, String name, String collection, ButtonMaterial material, String finish, ButtonUse garment,
                              String baseColour, String rimColour,
-                             String colourName, int sizeLigne, BigDecimal pricePerSet, String imageUrl,
+                             String colourName, Integer sizeLigne, BigDecimal pricePerSet, String imageUrl,
                              String thumbUrl, UUID imageId, String description, boolean active, int sortOrder) {
     }
 
+    /**
+     * One way a garment can be ordered, as the designer reads it. {@code makingPrice} is the whole making charge,
+     * canvas included; {@code canvasPrice} is the canvas's share of it, null for a garment with no canvas.
+     */
     public record MakingPriceView(UUID id, Garment garment, Construction construction, BigDecimal makingPrice,
                                   BigDecimal clothMetres, BigDecimal liningMetres, String description,
-                                  boolean active, int sortOrder) {
+                                  boolean active, int sortOrder, BigDecimal canvasPrice) {
+    }
+
+    /** {@code usesCanvas}: the customer chooses a canvas for it. {@code usesLining}: it has a lining to buy. */
+    public record GarmentPriceView(Garment garment, BigDecimal makingPrice, BigDecimal clothMetres,
+                                   BigDecimal liningMetres, boolean active, boolean usesCanvas, boolean usesLining) {
+    }
+
+    public record CanvasPriceView(Construction construction, BigDecimal price, boolean active) {
+    }
+
+    /** The whole price list staff edit: six garments and three canvases. */
+    public record PricesView(List<GarmentPriceView> garments, List<CanvasPriceView> canvases) {
     }
 
     public record TrimView(UUID id, TrimKind kind, String name, String colour, BigDecimal price, boolean active,

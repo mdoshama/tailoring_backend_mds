@@ -31,7 +31,7 @@ final class OrderMapper {
         boolean cashDue = o.getPaymentMethod() == PaymentMethod.CASH && o.getPaymentStatus() == PaymentStatus.UNPAID
                 && o.getStatus() != OrderStatus.CANCELLED && o.getStatus() != OrderStatus.PENDING_PAYMENT;
         PaymentView payment = new PaymentView(o.getPaymentStatus(), o.getPaymentMethod(), o.getSubtotal(), o.getTaxAmount(),
-                o.getShippingAmount(), o.getDiscountAmount(), o.getTotal(), o.getPaidAt(),
+                o.getShippingAmount(), o.getDiscountAmount(), o.getTotal(), o.getPaidAt(), o.getTaxRatePercent(),
                 staff ? o.getStripePaymentIntent() : null,
                 staff && mayRefund && o.getPaymentStatus() == PaymentStatus.PAID && o.getStripePaymentIntent() != null,
                 staff && mayRefund && cashDue);
@@ -69,7 +69,16 @@ final class OrderMapper {
     }
 
     private static String title(CustomerOrder o) {
-        return o.getItems().isEmpty() ? "" : o.getItems().get(0).getTitle();
+        return title(o.getItems().stream().map(OrderItem::getTitle).toList());
+    }
+
+    /** One line for a whole order: its first garment, and how many more there are. */
+    static String title(List<String> garments) {
+        if (garments.isEmpty()) {
+            return "";
+        }
+        int more = garments.size() - 1;
+        return garments.get(0) + (more == 0 ? "" : " and " + more + " more");
     }
 
     private static ItemView view(OrderItem i) {
@@ -77,7 +86,7 @@ final class OrderMapper {
     }
 
     private static ItemView view(OrderItem i, boolean withPrices) {
-        return new ItemView(i.getGarment(), i.getTitle(), i.getMeasurementMode(), i.getMeasurementUnit(),
+        return new ItemView(i.getId(), i.getGarment(), i.getTitle(), i.getMeasurementMode(), i.getMeasurementUnit(),
                 i.getOptions().stream()
                         .map(x -> new OptionView(x.getKey(), x.getName(), x.getValue(), x.getLabel(), x.getReferenceId()))
                         .toList(),

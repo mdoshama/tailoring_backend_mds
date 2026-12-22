@@ -45,7 +45,12 @@ public final class OrderDtos {
             @NotBlank @Pattern(regexp = "^[A-Z]{2}$", message = "Choose a country.") String country) {
     }
 
-    public record CashOrderInput(@NotNull @Valid ContactInput contact) {
+    /**
+     * Finishes checkout with cash on delivery. {@code expectedTotal} is the total the customer was shown, delivery
+     * and tax included: the order is refused if the shop's figure is different.
+     */
+    public record CashOrderInput(@NotNull @Valid ContactInput contact, @Size(max = 1000) String note,
+                                 @NotNull @DecimalMin("0.00") @Digits(integer = 10, fraction = 2) BigDecimal expectedTotal) {
     }
 
     public record MeasurementInput(
@@ -55,8 +60,8 @@ public final class OrderDtos {
 
     /**
      * One garment, designed by the customer. Stock is named by id only: names and prices are always
-     * read from the catalogue on the server, never taken from the browser. The delivery address and
-     * phone are not asked for here: the customer gives them once, on the payment page.
+     * read from the catalogue on the server, never taken from the browser. The delivery address, phone
+     * and any note are not asked for here: the customer gives them once, at checkout.
      */
     public record OrderInput(
             @NotNull Garment garment,
@@ -76,8 +81,10 @@ public final class OrderDtos {
             @NotNull MeasurementMode measurementMode,
             @NotNull LengthUnit measurementUnit,
             @NotNull @Size(max = 40) List<@Valid @NotNull MeasurementInput> measurements,
-            @Size(max = 1000) String note,
-            /** The total the customer was shown. The order is refused if the shop's price is different. */
+            /** The customer's height and weight, when given. They decide how much cloth a larger or taller size takes. */
+            @DecimalMin("120.0") @DecimalMax("230.0") @Digits(integer = 3, fraction = 1) BigDecimal heightCm,
+            @DecimalMin("30.0") @DecimalMax("250.0") @Digits(integer = 3, fraction = 1) BigDecimal weightKg,
+            /** The price of this garment as the customer was shown it. It is refused if the shop's price is different. */
             @NotNull @DecimalMin("0.00") @Digits(integer = 10, fraction = 2) BigDecimal expectedTotal) {
     }
 
@@ -103,7 +110,7 @@ public final class OrderDtos {
     public record PriceLineView(String label, BigDecimal amount) {
     }
 
-    public record ItemView(Garment garment, String title, MeasurementMode measurementMode,
+    public record ItemView(UUID id, Garment garment, String title, MeasurementMode measurementMode,
                            LengthUnit measurementUnit, List<OptionView> options,
                            List<MeasurementView> measurements, List<PriceLineView> priceLines,
                            BigDecimal total) {
@@ -114,11 +121,13 @@ public final class OrderDtos {
     }
 
     /**
-     * The money side of an order. Tax, delivery and discount are zero until it is paid.
+     * The money side of an order: the garments, sales tax, delivery and the total to pay.
+     * {@code taxRatePercent} is the rate the tax was worked out at, null when a payment provider worked it out.
      * {@code stripePaymentIntent}, {@code refundable} and {@code cashReceivable} are filled for staff only.
      */
     public record PaymentView(PaymentStatus status, PaymentMethod method, BigDecimal subtotal, BigDecimal tax,
                               BigDecimal shipping, BigDecimal discount, BigDecimal total, Instant paidAt,
+                              BigDecimal taxRatePercent,
                               String stripePaymentIntent, boolean refundable, boolean cashReceivable) {
     }
 

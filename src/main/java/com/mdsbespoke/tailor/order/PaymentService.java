@@ -6,7 +6,6 @@ import com.mdsbespoke.tailor.customer.Customer;
 import com.mdsbespoke.tailor.customer.CustomerRepository;
 import com.mdsbespoke.tailor.order.OrderDtos.CashOrderInput;
 import com.mdsbespoke.tailor.order.OrderDtos.CheckoutLink;
-import com.mdsbespoke.tailor.order.OrderDtos.ContactInput;
 import com.mdsbespoke.tailor.order.OrderDtos.OrderView;
 import com.mdsbespoke.tailor.payment.CheckoutSession;
 import com.mdsbespoke.tailor.payment.PaymentUnavailableException;
@@ -41,9 +40,11 @@ public class PaymentService {
     private final OrderMailer mailer;
     private final AppProperties properties;
     private final CustomerRepository customers;
+    private final CheckoutSettings settings;
 
     public PaymentService(OrderRepository orders, OrderService orderService, StripeClient stripe, OrderMailer mailer,
-                          AppProperties properties, CustomerRepository customers) {
+                          AppProperties properties, CustomerRepository customers, CheckoutSettings settings) {
+        this.settings = settings;
         this.customers = customers;
         this.orders = orders;
         this.orderService = orderService;
@@ -79,7 +80,8 @@ public class PaymentService {
                 }
             }
             String page = properties.siteUrl() + "/account/orders/" + order.getId();
-            String title = order.getItems().isEmpty() ? "Bespoke order" : order.getItems().get(0).getTitle();
+            String title = order.getItems().isEmpty() ? "Bespoke order"
+                    : OrderMapper.title(order.getItems().stream().map(OrderItem::getTitle).toList());
             CheckoutSession session = stripe.createCheckout(new StripeClient.CheckoutRequest(
                     order.getId().toString(), order.getOrderNumber(), title,
                     PaymentAmounts.toCents(order.getSubtotal()), order.getCurrency().toLowerCase(),
@@ -97,7 +99,7 @@ public class PaymentService {
 
     /**
      * Finishes checkout without a card: the customer will pay in cash when the garment is delivered.
-     * They give their name, phone and delivery address here, and the order goes straight to the tailor, unpaid.
+     * They give their name, phone and delivery address here, and the whole bag goes to the tailor as one order, unpaid.
      */
     public OrderView placeWithCash(Customer customer, UUID orderId, CashOrderInput in) {
         if (!properties.cashAllowed()) {
@@ -107,15 +109,10 @@ public class PaymentService {
         if (order.getStatus() != OrderStatus.PENDING_PAYMENT || order.getPaymentStatus() != PaymentStatus.UNPAID) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "This order has already been placed.");
         }
-        ContactInput c = in.contact();
-        order.setContactName(OrderService.clean(c.name()));
-        order.setContactPhone(c.phone().trim());
-        order.setShipLine1(OrderService.clean(c.line1()));
-        order.setShipLine2(OrderService.clean(c.line2()));
-        order.setShipCity(OrderService.clean(c.city()));
-        order.setShipRegion(OrderService.clean(c.region()));
-        order.setShipPostalCode(c.postalCode().trim().toUpperCase());
-        order.setShipCountry(c.country());
+        // Checked before anything changes: something in the bag, the total the customer saw, and cloth on the shelf.
+        orderService.prepareToPlace(order, in.expectedTotal());
+        OrderService.setContact(order, in.contact());
+        order.setCustomerNote(OrderService.clean(in.note()));
         order.setPaymentMethod(PaymentMethod.CASH);
         order.setStatus(OrderStatus.SUBMITTED);
         orders.saveAndFlush(order);
@@ -130,7 +127,7 @@ public class PaymentService {
                 profile.setPhone(order.getContactPhone());
             }
         });
-        sendConfirmation(order);
+        sendEmails(order);
         return OrderMapper.view(order, null);
     }
 
@@ -265,6 +262,8 @@ public class PaymentService {
         order.setPaidAt(Instant.now());
         order.setStripeSessionId(session.id());
         order.setStripePaymentIntent(session.paymentIntent());
+        // The payment provider worked the tax out from the delivery address: the shop's own rate does not apply.
+        order.setTaxRatePercent(null);
         order.setTaxAmount(PaymentAmounts.fromCents(session.amountTax()));
         order.setShippingAmount(PaymentAmounts.fromCents(session.amountShipping()));
         order.setDiscountAmount(PaymentAmounts.fromCents(session.amountDiscount()));
@@ -296,17 +295,41 @@ public class PaymentService {
             orderService.addEvent(order, OrderEventKind.NOTE, null, ACTOR, null, null,
                     "Check this payment in Stripe: the amount paid for does not match the order's subtotal.");
         }
-        sendConfirmation(order);
+        sendEmails(order);
     }
 
-    /** A failed email never undoes a payment: it is logged and the order stands. */
-    private void sendConfirmation(CustomerOrder order) {
+    /**
+     * Tells the customer their order is placed, and the shop that there is a new one (when it has given an address
+     * in Admin). A failed email never undoes an order: it is logged and the order stands.
+     */
+    private void sendEmails(CustomerOrder order) {
+        OrderEmailText.Summary summary = summary(order);
         try {
-            String title = order.getItems().isEmpty() ? "Bespoke order" : order.getItems().get(0).getTitle();
-            mailer.sendConfirmation(order, title, properties.siteUrl() + "/account/orders/" + order.getId());
+            mailer.send(order.getContactEmail(), OrderEmailText.customerSubject(summary),
+                    OrderEmailText.forCustomer(summary, properties.siteUrl() + "/account/orders/" + order.getId()));
         } catch (RuntimeException e) {
             log.warn("Order confirmation email for {} was not sent: {}", order.getOrderNumber(), e.getMessage());
         }
+        String shop = settings.current().getOrderEmail();
+        if (shop == null || shop.isBlank()) {
+            return;
+        }
+        try {
+            mailer.send(shop, OrderEmailText.shopSubject(summary),
+                    OrderEmailText.forShop(summary, properties.siteUrl() + "/admin/orders/" + order.getId()));
+        } catch (RuntimeException e) {
+            log.warn("New-order email to the shop for {} was not sent: {}", order.getOrderNumber(), e.getMessage());
+        }
+    }
+
+    private static OrderEmailText.Summary summary(CustomerOrder o) {
+        return new OrderEmailText.Summary(o.getOrderNumber(), o.getContactName(), o.getContactEmail(), o.getContactPhone(),
+                o.getShipLine1() == null ? "To be arranged" : OrderService.address(o), o.getCustomerNote(),
+                o.getItems().stream().map(i -> new OrderEmailText.Garment(i.getTitle(),
+                        i.getPriceLines().stream().map(l -> new GarmentPricing.Line(l.getLabel(), l.getAmount())).toList(),
+                        i.getTotal())).toList(),
+                o.getSubtotal(), o.getTaxAmount(), o.getTaxRatePercent(), o.getShippingAmount(), o.getTotal(),
+                o.getPaymentStatus() == PaymentStatus.PAID);
     }
 
     private static String limit(String value, int max) {

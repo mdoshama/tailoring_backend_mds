@@ -1,11 +1,11 @@
 package com.mdsbespoke.tailor.order;
 
-/** Tells a customer by email that their order has been placed and is with the tailor. */
+/** Sends the emails that go out when an order is placed. */
 public interface OrderMailer {
 
     /**
-     * @param orderUrl the page on the site where the customer can follow the order
+     * Sends one plain-text email.
      * @throws IllegalStateException when email is not set up on this server
      */
-    void sendConfirmation(CustomerOrder order, String itemTitle, String orderUrl);
+    void send(String to, String subject, String text);
 }

@@ -31,15 +31,15 @@ public class Lining extends BaseEntity {
     private String collection;
 
     @Enumerated(EnumType.STRING)
-    @Column(name = "material", nullable = false, length = 24)
+    @Column(name = "material", length = 24)
     private LiningMaterial material;
 
     @Enumerated(EnumType.STRING)
-    @Column(name = "quality", nullable = false, length = 16)
+    @Column(name = "quality", length = 16)
     private LiningQuality quality;
 
     @Enumerated(EnumType.STRING)
-    @Column(name = "pattern", nullable = false, length = 16)
+    @Column(name = "pattern", length = 16)
     private LiningPattern pattern;
 
     @Column(name = "base_colour", nullable = false, length = 7)

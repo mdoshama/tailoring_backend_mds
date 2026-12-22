@@ -126,7 +126,7 @@ public class CatalogueAdminService {
         f.setName(in.name().trim());
         f.setBunchCode(blankToNull(in.bunchCode()));
         f.setCollection(blankToNull(in.collection()));
-        f.setComposition(in.composition().trim());
+        f.setComposition(blankToNull(in.composition()));
         f.setSuperGrade(in.superGrade());
         f.setYarnCount(blankToNull(in.yarnCount()));
         f.setUse(in.use() == null ? ClothUse.SUITING : in.use());
@@ -237,6 +237,7 @@ public class CatalogueAdminService {
 
     private void apply(ButtonStyle b, ButtonInput in, UUID currentImage) {
         b.setName(in.name().trim());
+        b.setCollection(blankToNull(in.collection()));
         b.setMaterial(in.material());
         b.setFinish(blankToNull(in.finish()));
         b.setGarment(in.garment() == null ? ButtonUse.SUIT : in.garment());

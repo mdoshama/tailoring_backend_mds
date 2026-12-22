@@ -23,8 +23,12 @@ public class ButtonStyle extends BaseEntity {
     @Column(name = "name", nullable = false, unique = true, length = 120)
     private String name;
 
+    /** The book or card the button comes from. */
+    @Column(name = "collection", length = 120)
+    private String collection;
+
     @Enumerated(EnumType.STRING)
-    @Column(name = "material", nullable = false, length = 24)
+    @Column(name = "material", length = 24)
     private ButtonMaterial material;
 
     @Column(name = "finish", length = 60)
@@ -45,8 +49,8 @@ public class ButtonStyle extends BaseEntity {
     private String colourName;
 
     /** Button diameter in lignes (40 lignes = 1 inch): 32L front, 24L cuff are typical on a jacket. */
-    @Column(name = "size_ligne", nullable = false)
-    private int sizeLigne;
+    @Column(name = "size_ligne")
+    private Integer sizeLigne;
 
     @Column(name = "price_per_set", nullable = false, precision = 12, scale = 2)
     private BigDecimal pricePerSet;

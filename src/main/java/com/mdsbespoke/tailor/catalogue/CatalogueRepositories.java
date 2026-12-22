@@ -41,12 +41,12 @@ public final class CatalogueRepositories {
         List<ButtonStyle> findAllByActiveTrueOrderBySortOrderAscNameAsc();
     }
 
-    public interface MakingPriceRepository extends JpaRepository<MakingPrice, UUID> {
-        List<MakingPrice> findAllByOrderByGarmentAscConstructionAsc();
+    public interface GarmentPriceRepository extends JpaRepository<GarmentPrice, UUID> {
+        Optional<GarmentPrice> findByGarment(Garment garment);
+    }
 
-        List<MakingPrice> findAllByActiveTrueOrderByGarmentAscConstructionAsc();
-
-        Optional<MakingPrice> findByGarmentAndConstructionAndActiveTrue(Garment garment, Construction construction);
+    public interface CanvasPriceRepository extends JpaRepository<CanvasPrice, UUID> {
+        Optional<CanvasPrice> findByConstruction(Construction construction);
     }
 
     public interface MeasurementRepository extends JpaRepository<MeasurementDefinition, UUID> {

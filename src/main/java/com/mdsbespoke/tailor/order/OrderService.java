@@ -8,17 +8,17 @@ import com.mdsbespoke.tailor.catalogue.ButtonUse;
 import com.mdsbespoke.tailor.catalogue.CatalogueRepositories.ButtonRepository;
 import com.mdsbespoke.tailor.catalogue.CatalogueRepositories.FabricRepository;
 import com.mdsbespoke.tailor.catalogue.CatalogueRepositories.LiningRepository;
-import com.mdsbespoke.tailor.catalogue.CatalogueRepositories.MakingPriceRepository;
 import com.mdsbespoke.tailor.catalogue.CatalogueRepositories.MeasurementRepository;
 import com.mdsbespoke.tailor.catalogue.ClothUse;
 import com.mdsbespoke.tailor.catalogue.Construction;
 import com.mdsbespoke.tailor.catalogue.Fabric;
 import com.mdsbespoke.tailor.catalogue.Garment;
 import com.mdsbespoke.tailor.catalogue.Lining;
-import com.mdsbespoke.tailor.catalogue.MakingPrice;
+import com.mdsbespoke.tailor.catalogue.PriceBook;
 import com.mdsbespoke.tailor.catalogue.StockService;
 import com.mdsbespoke.tailor.customer.Customer;
 import com.mdsbespoke.tailor.order.OrderDtos.AssigneeInput;
+import com.mdsbespoke.tailor.order.OrderDtos.ContactInput;
 import com.mdsbespoke.tailor.order.OrderDtos.DashboardView;
 import com.mdsbespoke.tailor.order.OrderDtos.DeskView;
 import com.mdsbespoke.tailor.order.OrderDtos.EventView;
@@ -44,6 +44,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -57,7 +58,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 /**
- * Places, changes and tracks orders.
+ * Fills the bag, changes and tracks orders. (Placing a bag as an order is PaymentService's job.)
  * The browser sends ids and choices only. Names and prices are read from the catalogue here, the bill
  * is worked out here, and everything is copied into the order so later catalogue changes never touch it.
  */
@@ -66,8 +67,8 @@ import org.springframework.web.server.ResponseStatusException;
 public class OrderService {
 
     static final String CURRENCY = "USD";
-    /** Orders a customer may have waiting for the tailor at once; stops a script filling the queue. */
-    static final int MAX_OPEN_ORDERS = 10;
+    /** The most garments in one bag; stops a script filling an order without end. */
+    static final int MAX_BAG_ITEMS = 20;
     /** Garments that can be ordered online today: every garment now has a designer. A new garment is added here once its designer exists. */
     private static final Set<Garment> ORDERABLE = EnumSet.allOf(Garment.class);
     /** The most shirts, or pairs of trousers, of one design in an order. */
@@ -76,10 +77,9 @@ public class OrderService {
     static final int SHIRT_MONOGRAM_MAX = 5;
     /** Keys the server fills in itself from the catalogue; the browser's copies are ignored. */
     private static final Set<String> STOCK_KEYS =
-            Set.of("fabric", "lining", "buttons", "piping", "thread", "monoThread", "construction", "monogram", "quantity");
+            Set.of("fabric", "lining", "buttons", "piping", "thread", "monoThread", "construction", "monogram", "quantity",
+                    "clothCut", "liningCut", "height", "weight");
 
-    /** An order the customer has started or paid for that the workshop has not confirmed yet. */
-    private static final Set<OrderStatus> WAITING = EnumSet.of(OrderStatus.PENDING_PAYMENT, OrderStatus.SUBMITTED);
     /** Steps where there is still work to do. */
     private static final Set<OrderStatus> OPEN =
             EnumSet.of(OrderStatus.SUBMITTED, OrderStatus.CONFIRMED, OrderStatus.IN_PRODUCTION, OrderStatus.READY);
@@ -92,13 +92,15 @@ public class OrderService {
     private final LiningRepository linings;
     private final ButtonRepository buttons;
     private final StockService stock;
-    private final MakingPriceRepository making;
+    private final PriceBook prices;
     private final MeasurementRepository measurementGuides;
+    private final CheckoutSettings settings;
 
     public OrderService(OrderRepository orders, OrderEventRepository events, AdminUserRepository staff,
                         FabricRepository fabrics, LiningRepository linings,
-                        ButtonRepository buttons, StockService stock, MakingPriceRepository making,
-                        MeasurementRepository measurementGuides) {
+                        ButtonRepository buttons, StockService stock, PriceBook prices,
+                        MeasurementRepository measurementGuides, CheckoutSettings settings) {
+        this.settings = settings;
         this.orders = orders;
         this.events = events;
         this.staff = staff;
@@ -106,35 +108,178 @@ public class OrderService {
         this.linings = linings;
         this.buttons = buttons;
         this.stock = stock;
-        this.making = making;
+        this.prices = prices;
         this.measurementGuides = measurementGuides;
     }
 
     // ---------- customer ----------
 
-    public OrderView place(Customer customer, OrderInput in) {
-        if (orders.countByCustomerIdAndStatusIn(customer.getId(), WAITING) >= MAX_OPEN_ORDERS) {
-            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,
-                    "You already have several orders waiting. Please pay for or cancel one of them first.");
+    /** The customer's bag: the newest design they have saved and not placed. Empty when there is none. */
+    @Transactional(readOnly = true)
+    public Optional<OrderView> bag(Customer customer) {
+        return findBag(customer).map(o -> OrderMapper.view(o, null));
+    }
+
+    /** Adds a garment to the bag, starting a new bag when there is none. Each garment is priced as it is added. */
+    public OrderView addToBag(Customer customer, OrderInput in) {
+        CustomerOrder order = findBag(customer).orElse(null);
+        boolean fresh = order == null;
+        if (fresh) {
+            order = new CustomerOrder("MDS-" + orders.nextOrderNumber(), customer.getId(), CURRENCY);
+            String name = clean(customer.getFullName());
+            order.setContactName(name != null ? name : customer.getEmail());
+            order.setContactPhone(clean(customer.getPhone()));
         }
-        CustomerOrder order = new CustomerOrder("MDS-" + orders.nextOrderNumber(), customer.getId(), CURRENCY);
-        fill(order, customer, in);
+        if (order.getItems().size() >= MAX_BAG_ITEMS) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Your bag is full. Please check out, or remove a garment, before adding another.");
+        }
+        order.setContactEmail(customer.getEmail());
+        int lineNo = order.getItems().stream().mapToInt(OrderItem::getLineNo).max().orElse(0) + 1;
+        OrderItem item = buildItem(order, in, lineNo, order.getItems());
+        order.getItems().add(item);
+        retotal(order);
         CustomerOrder saved = orders.saveAndFlush(order);
-        addEvent(saved, OrderEventKind.PLACED, null, saved.getContactName(), null, OrderStatus.PENDING_PAYMENT, null);
+        addEvent(saved, fresh ? OrderEventKind.PLACED : OrderEventKind.CUSTOMER_CHANGED, null, saved.getContactName(), null,
+                fresh ? OrderStatus.PENDING_PAYMENT : null, "Added to the bag: " + item.getTitle() + ".");
         return OrderMapper.view(saved, null);
     }
 
-    /** Until money has been taken or the tailor has confirmed it, the customer can change everything about their order. */
-    public OrderView change(Customer customer, UUID id, OrderInput in) {
-        CustomerOrder order = own(customer, id);
+    /**
+     * Replaces one garment with a new design of it. Allowed in the bag, and in a placed order until money has been
+     * taken or the tailor has confirmed it. The garment keeps its place in the order.
+     */
+    public OrderView changeItem(Customer customer, UUID orderId, UUID itemId, OrderInput in) {
+        CustomerOrder order = own(customer, orderId);
         requireOpen(order);
-        order.getItems().clear();
-        // Remove the old garment rows before the new ones are written.
-        orders.flush();
-        fill(order, customer, in);
+        OrderItem old = item(order, itemId);
+        int at = order.getItems().indexOf(old);
+        List<OrderItem> others = order.getItems().stream().filter(i -> i != old).toList();
+        OrderItem fresh = buildItem(order, in, old.getLineNo(), others);
+        order.getItems().set(at, fresh);
+        retotal(order);
         CustomerOrder saved = orders.saveAndFlush(order);
-        addEvent(saved, OrderEventKind.CUSTOMER_CHANGED, null, saved.getContactName(), null, null, null);
+        addEvent(saved, OrderEventKind.CUSTOMER_CHANGED, null, saved.getContactName(), null, null, "Changed: " + fresh.getTitle() + ".");
         return OrderMapper.view(saved, null);
+    }
+
+    /**
+     * Takes a garment out. The last garment of a bag takes the bag with it (nothing is returned); the last garment
+     * of a placed order cannot be removed: the customer cancels the order instead.
+     */
+    public Optional<OrderView> removeItem(Customer customer, UUID orderId, UUID itemId) {
+        CustomerOrder order = own(customer, orderId);
+        requireOpen(order);
+        OrderItem old = item(order, itemId);
+        if (order.getItems().size() == 1) {
+            if (order.getStatus() != OrderStatus.PENDING_PAYMENT) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "This is the only garment in your order. To remove it, cancel the order.");
+            }
+            events.deleteAll(events.findAllByOrderIdOrderByCreatedAtAscIdAsc(order.getId()));
+            orders.delete(order);
+            return Optional.empty();
+        }
+        order.getItems().remove(old);
+        retotal(order);
+        CustomerOrder saved = orders.saveAndFlush(order);
+        addEvent(saved, OrderEventKind.CUSTOMER_CHANGED, null, saved.getContactName(), null, null, "Removed: " + old.getTitle() + ".");
+        return Optional.of(OrderMapper.view(saved, null));
+    }
+
+    /** New delivery details for an order already placed, until money has been taken or the tailor has confirmed it. */
+    public OrderView changeContact(Customer customer, UUID orderId, ContactInput c) {
+        CustomerOrder order = own(customer, orderId);
+        if (order.getStatus() == OrderStatus.PENDING_PAYMENT) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Your delivery details are taken when you check out.");
+        }
+        requireOpen(order);
+        setContact(order, c);
+        CustomerOrder saved = orders.saveAndFlush(order);
+        addEvent(saved, OrderEventKind.CUSTOMER_CHANGED, null, saved.getContactName(), null, null,
+                "Changed the delivery details. Deliver to: " + address(saved) + ".");
+        return OrderMapper.view(saved, null);
+    }
+
+    /** Copies the customer's name, phone and delivery address onto the order, tidied. */
+    static void setContact(CustomerOrder order, ContactInput c) {
+        order.setContactName(clean(c.name()));
+        order.setContactPhone(c.phone().trim());
+        order.setShipLine1(clean(c.line1()));
+        order.setShipLine2(clean(c.line2()));
+        order.setShipCity(clean(c.city()));
+        order.setShipRegion(clean(c.region()));
+        order.setShipPostalCode(c.postalCode().trim().toUpperCase());
+        order.setShipCountry(c.country());
+    }
+
+    /** The delivery address on one line, for emails and the order's history. */
+    static String address(CustomerOrder o) {
+        StringBuilder text = new StringBuilder(o.getShipLine1() == null ? "" : o.getShipLine1());
+        if (o.getShipLine2() != null) {
+            text.append(", ").append(o.getShipLine2());
+        }
+        return text.append(", ").append(o.getShipCity()).append(", ").append(o.getShipRegion()).append(' ')
+                .append(o.getShipPostalCode()).append(", ").append(o.getShipCountry()).toString();
+    }
+
+    /**
+     * Works the order's money out again from its garments: subtotal, sales tax, delivery and total.
+     * A bag takes the shop's rate and charge as they are today. A placed order keeps the rate and charge it was
+     * placed at, so changing a garment in it never brings in a newer rate.
+     */
+    void retotal(CustomerOrder order) {
+        BigDecimal subtotal = order.getItems().stream().map(OrderItem::getTotal).reduce(BigDecimal.ZERO, BigDecimal::add);
+        if (order.getStatus() == OrderStatus.PENDING_PAYMENT) {
+            ShopSettings shop = settings.current();
+            order.setTaxRatePercent(shop.getTaxRatePercent());
+            order.setShippingAmount(shop.getDeliveryCharge());
+        }
+        OrderTotals.Totals totals = OrderTotals.of(subtotal, order.getTaxRatePercent(), order.getShippingAmount());
+        order.setSubtotal(totals.subtotal());
+        order.setTaxAmount(totals.tax());
+        order.setShippingAmount(totals.delivery());
+        order.setDiscountAmount(BigDecimal.ZERO);
+        order.setTotal(totals.total());
+    }
+
+    /**
+     * The last checks before a bag becomes an order: there is something in it, the total is the one the customer was
+     * shown (the shop's delivery charge or tax may have changed since), and the cloth and lining are still on the shelf.
+     */
+    void prepareToPlace(CustomerOrder order, BigDecimal expectedTotal) {
+        if (order.getItems().isEmpty()) {
+            throw unprocessable("Your bag is empty. Add a garment first.");
+        }
+        retotal(order);
+        if (order.getTotal().compareTo(expectedTotal) != 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "The total has changed since you opened this page. Please review it and try again.");
+        }
+        Map<UUID, BigDecimal> cloth = new HashMap<>();
+        Map<UUID, BigDecimal> lining = new HashMap<>();
+        for (OrderItem i : order.getItems()) {
+            if (i.getFabricId() != null && i.getClothMetres() != null) {
+                cloth.merge(i.getFabricId(), i.getClothMetres(), BigDecimal::add);
+            }
+            if (i.getLiningId() != null && i.getLiningMetres() != null) {
+                lining.merge(i.getLiningId(), i.getLiningMetres(), BigDecimal::add);
+            }
+        }
+        cloth.forEach((id, metres) -> fabrics.findById(id).ifPresent(f -> requireStock(stock.free(f, order.getId()), metres,
+                "There is not enough of the cloth \u201c" + f.getName() + "\u201d left for your order. Please choose another cloth for that garment.")));
+        lining.forEach((id, metres) -> linings.findById(id).ifPresent(l -> requireStock(stock.free(l, order.getId()), metres,
+                "There is not enough of the lining \u201c" + l.getName() + "\u201d left. Please choose another lining for that garment.")));
+        order.setPlacedAt(Instant.now());
+    }
+
+    private Optional<CustomerOrder> findBag(Customer customer) {
+        return orders.findFirstByCustomerIdAndStatusOrderByPlacedAtDesc(customer.getId(), OrderStatus.PENDING_PAYMENT);
+    }
+
+    private static OrderItem item(CustomerOrder order, UUID itemId) {
+        return order.getItems().stream().filter(i -> itemId.equals(i.getId())).findFirst()
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "That garment is no longer in this order."));
     }
 
     public OrderView cancel(Customer customer, UUID id) {
@@ -352,24 +497,11 @@ public class OrderService {
 
     // ---------- building an order ----------
 
-    private void fill(CustomerOrder order, Customer customer, OrderInput in) {
-        // The delivery address and phone are given at the end of checkout; until then the account's details
-        // stand in. An order being changed keeps the details the customer already gave for it.
-        if (order.getContactName() == null) {
-            String name = clean(customer.getFullName());
-            order.setContactName(name != null ? name : customer.getEmail());
-            order.setContactPhone(clean(customer.getPhone()));
-        }
-        order.setContactEmail(customer.getEmail());
-        order.setCustomerNote(clean(in.note()));
-
-        OrderItem item = buildItem(order, in);
-        order.getItems().add(item);
-        order.setSubtotal(item.getTotal());
-        order.setTotal(item.getTotal());
-    }
-
-    private OrderItem buildItem(CustomerOrder order, OrderInput in) {
+    /**
+     * One garment, priced from the catalogue. {@code others} are the garments already in the same order: what they
+     * take of the same cloth or lining is counted with this one when stock is checked.
+     */
+    private OrderItem buildItem(CustomerOrder order, OrderInput in, int lineNo, List<OrderItem> others) {
         if (!ORDERABLE.contains(in.garment())) {
             throw unprocessable("Online ordering for this garment is not open yet. Please book a fitting.");
         }
@@ -387,7 +519,7 @@ public class OrderService {
         if (!standard && construction == Construction.STANDARD) {
             throw unprocessable("Please choose a construction.");
         }
-        MakingPrice rule = making.findByGarmentAndConstructionAndActiveTrue(garment, construction)
+        PriceBook.Rule rule = prices.rule(garment, construction)
                 .orElseThrow(() -> unprocessable(shirt
                         ? "Shirts cannot be ordered online at the moment. Please book a fitting."
                         : trouser
@@ -408,13 +540,17 @@ public class OrderService {
                 .orElseThrow(() -> unprocessable("The buttons you chose are no longer available. Please choose again."));
         int quantity = (shirt || trouser) && in.quantity() != null ? in.quantity() : 1;
         BigDecimal times = BigDecimal.valueOf(quantity);
-        BigDecimal clothMetres = rule.getClothMetres().multiply(times);
-        BigDecimal liningMetres = lining == null ? null : rule.getLiningMetres().multiply(times);
+        // The customer's own measurements, checked against the shop's guide. A larger or taller size takes more cloth.
+        List<MeasurementCheck.Accepted> measured = in.measurementMode() == MeasurementMode.OWN ? checkMeasurements(in) : List.of();
+        ClothAllowance.Result allowance = ClothAllowance.of(garment, body(in, measured));
+        BigDecimal clothEach = rule.clothMetres().add(allowance.extraMetres());
+        BigDecimal clothMetres = clothEach.multiply(times);
+        BigDecimal liningMetres = lining == null ? null : rule.liningMetres().multiply(times);
         // Stock the shop tracks must cover this garment. The order being changed gave its metres back above.
-        requireStock(stock.free(fabric, order.getId()), clothMetres,
+        requireStock(stock.free(fabric, order.getId()), clothMetres.add(alsoTaken(others, fabric.getId(), true)),
                 "There is not enough of this cloth left for your order. Please choose another cloth.");
         if (lining != null && liningMetres.signum() > 0) {
-            requireStock(stock.free(lining, order.getId()), liningMetres,
+            requireStock(stock.free(lining, order.getId()), liningMetres.add(alsoTaken(others, lining.getId(), false)),
                     "There is not enough of this lining left. Please choose another lining.");
         }
         // Piping, like the threads, may be any colour and is included in the price.
@@ -428,7 +564,8 @@ public class OrderService {
         String monoThread = monogram.isEmpty() ? null : ThreadColour.normalise(in.monogramThreadColour());
 
         GarmentPricing.Quote quote = GarmentPricing.times(GarmentPricing.price(new GarmentPricing.Inputs(
-                rule.getMakingPrice(), rule.getClothMetres(), rule.getLiningMetres(),
+                rule.makingPrice(), rule.canvasPrice(), rule.canvasPrice() == null ? null : label(construction),
+                rule.clothMetres(), allowance.extraMetres(), rule.liningMetres(),
                 fabric.getPricePerMetre(),
                 lining == null ? null : lining.getPricePerMetre(),
                 button == null ? null : button.getPricePerSet())), quantity);
@@ -438,7 +575,7 @@ public class OrderService {
                     "Prices have changed since you opened this page. Please review the new total and try again.");
         }
 
-        OrderItem item = new OrderItem(order, 1);
+        OrderItem item = new OrderItem(order, lineNo);
         item.setGarment(garment);
         item.setTitle((quantity > 1 ? quantity + (shirt ? " bespoke shirts" : " pairs of bespoke trousers") : title(garment)) + " in " + fabric.getName());
         item.setTotal(quote.total());
@@ -452,7 +589,9 @@ public class OrderService {
 
         List<OrderOption> options = item.getOptions();
         options.add(new OrderOption("fabric", "Cloth", fabric.getId().toString(),
-                fabric.getName() + ", " + fabric.getBrand().getName(), fabric.getId()));
+                fabric.getName() + ", " + fabric.getBrand().getName() + book(fabric.getBunchCode()), fabric.getId()));
+        options.add(new OrderOption("clothCut", "Cloth to cut", GarmentPricing.metres(clothMetres),
+                clothToCut(clothMetres, clothEach, quantity, allowance), null));
         if (shirt || trouser) {
             String one = shirt ? "1 shirt" : "1 pair";
             String many = quantity + (shirt ? " shirts" : " pairs");
@@ -461,10 +600,16 @@ public class OrderService {
             options.add(new OrderOption("construction", "Construction", construction.name(), label(construction), null));
         }
         if (lining != null) {
-            options.add(new OrderOption("lining", "Lining", lining.getId().toString(), lining.getName(), lining.getId()));
+            options.add(new OrderOption("lining", "Lining", lining.getId().toString(),
+                    lining.getName() + book(lining.getCollection()), lining.getId()));
+            if (liningMetres.signum() > 0) {
+                options.add(new OrderOption("liningCut", "Lining to cut", GarmentPricing.metres(liningMetres),
+                        GarmentPricing.metres(liningMetres) + " m", null));
+            }
         }
         if (button != null) {
-            options.add(new OrderOption("buttons", "Buttons", button.getId().toString(), button.getName(), button.getId()));
+            options.add(new OrderOption("buttons", "Buttons", button.getId().toString(),
+                    button.getName() + book(button.getCollection()), button.getId()));
         }
         if (!standard) {
             options.add(piping == null
@@ -487,15 +632,67 @@ public class OrderService {
             }
         }
 
+        // Height and weight are for the workshop as well as for the cloth: the tailor checks them against the measurements.
+        if (in.heightCm() != null) {
+            options.add(new OrderOption("height", "Height", plain(in.heightCm()), height(in.heightCm()), null));
+        }
+        if (in.weightKg() != null) {
+            options.add(new OrderOption("weight", "Weight", plain(in.weightKg()), weight(in.weightKg()), null));
+        }
+
         item.setMeasurementMode(in.measurementMode());
         item.setMeasurementUnit(in.measurementUnit());
-        if (in.measurementMode() == MeasurementMode.OWN) {
-            addMeasurements(item, in);
-        }
+        measured.forEach(a -> item.getMeasurements().add(new OrderMeasurement(a.code(), a.name(), a.valueCm())));
         return item;
     }
 
-    private void addMeasurements(OrderItem item, OrderInput in) {
+    /** What the workshop reads beside "Cloth to cut": the metres, and why they are more than a regular size takes. */
+    static String clothToCut(BigDecimal total, BigDecimal each, int quantity, ClothAllowance.Result allowance) {
+        StringBuilder text = new StringBuilder(GarmentPricing.metres(total)).append(" m");
+        if (quantity > 1) {
+            text.append(" for ").append(quantity).append(" (").append(GarmentPricing.metres(each)).append(" m each)");
+        }
+        if (allowance.any()) {
+            text.append(", including ").append(GarmentPricing.metres(allowance.extraMetres())).append(" m extra")
+                    .append(quantity > 1 ? " each" : "").append(" for size: ").append(String.join(", ", allowance.reasons()));
+        }
+        return text.toString();
+    }
+
+    /** The customer's size as far as it is known: height and weight if given, and the girths among their own measurements. */
+    private static ClothAllowance.Body body(OrderInput in, List<MeasurementCheck.Accepted> measured) {
+        Map<String, BigDecimal> cm = new HashMap<>();
+        measured.forEach(a -> cm.put(a.code(), a.valueCm()));
+        return new ClothAllowance.Body(in.heightCm(), in.weightKg(), cm.get("chest"), cm.get("waist"), cm.get("hip"),
+                cm.get("trouser_waist"), cm.get("seat"));
+    }
+
+    /** ", book 12" after an item's number. Staff may type "12" or "Book 12": the word is not said twice. */
+    static String book(String book) {
+        if (book == null || book.isBlank()) {
+            return "";
+        }
+        String name = book.trim();
+        return name.regionMatches(true, 0, "book", 0, 4) ? ", " + name : ", book " + name;
+    }
+
+    private static String plain(BigDecimal value) {
+        return value.stripTrailingZeros().toPlainString();
+    }
+
+    /** "178 cm (5 ft 10 in)". */
+    static String height(BigDecimal cm) {
+        long inches = cm.divide(new BigDecimal("2.54"), 0, java.math.RoundingMode.HALF_UP).longValueExact();
+        return plain(cm) + " cm (" + inches / 12 + " ft " + inches % 12 + " in)";
+    }
+
+    /** "82 kg (181 lb)". */
+    static String weight(BigDecimal kg) {
+        return plain(kg) + " kg (" + kg.multiply(new BigDecimal("2.20462")).setScale(0, java.math.RoundingMode.HALF_UP).toPlainString() + " lb)";
+    }
+
+    /** The measurements the customer typed, checked against the shop's guide for the garment and put in its order. */
+    private List<MeasurementCheck.Accepted> checkMeasurements(OrderInput in) {
         List<MeasurementCheck.Spec> specs = measurementGuides
                 .findAllByGarmentAndActiveTrueOrderBySortOrderAscNameAsc(in.garment()).stream()
                 .map(m -> new MeasurementCheck.Spec(m.getCode(), m.getName(), m.getMinCm(), m.getMaxCm(), m.isRequired()))
@@ -505,11 +702,19 @@ public class OrderService {
             given.putIfAbsent(m.code(), m.valueCm());
         }
         try {
-            MeasurementCheck.check(specs, given)
-                    .forEach(a -> item.getMeasurements().add(new OrderMeasurement(a.code(), a.name(), a.valueCm())));
+            return MeasurementCheck.check(specs, given);
         } catch (MeasurementCheck.InvalidMeasurementException e) {
             throw unprocessable(e.getMessage());
         }
+    }
+
+    /** Metres of one cloth (or lining) the order's other garments take. */
+    private static BigDecimal alsoTaken(List<OrderItem> others, UUID stockId, boolean cloth) {
+        return others.stream()
+                .filter(i -> stockId.equals(cloth ? i.getFabricId() : i.getLiningId()))
+                .map(i -> cloth ? i.getClothMetres() : i.getLiningMetres())
+                .filter(Objects::nonNull)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
     /** Null stock means the shop does not track it: there is always enough. */

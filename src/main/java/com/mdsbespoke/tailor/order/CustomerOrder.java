@@ -48,13 +48,17 @@ public class CustomerOrder extends BaseEntity {
     @Column(name = "tax_amount", nullable = false, precision = 12, scale = 2)
     private BigDecimal taxAmount = BigDecimal.ZERO;
 
+    /** The sales tax rate the order is priced at, as a percentage; null when tax was worked out elsewhere (card) or never added. */
+    @Column(name = "tax_rate_percent", precision = 6, scale = 3)
+    private BigDecimal taxRatePercent;
+
     @Column(name = "shipping_amount", nullable = false, precision = 12, scale = 2)
     private BigDecimal shippingAmount = BigDecimal.ZERO;
 
     @Column(name = "discount_amount", nullable = false, precision = 12, scale = 2)
     private BigDecimal discountAmount = BigDecimal.ZERO;
 
-    /** What the customer pays: subtotal + tax + delivery - discount. Equal to the subtotal until it is paid. */
+    /** What the customer pays: subtotal + tax + delivery - discount. */
     @Column(name = "total", nullable = false, precision = 12, scale = 2)
     private BigDecimal total;
 
@@ -112,7 +116,8 @@ public class CustomerOrder extends BaseEntity {
     @Column(name = "assigned_to")
     private UUID assignedTo;
 
-    @Column(name = "placed_at", nullable = false, updatable = false)
+    /** When the bag was started; once the order is placed, when it was placed. */
+    @Column(name = "placed_at", nullable = false)
     private Instant placedAt;
 
     @OneToMany(mappedBy = "order", cascade = CascadeType.ALL, orphanRemoval = true)

@@ -12,6 +12,8 @@ app:
   cors:
     allowed-origins:
       - http://localhost:4200
+  sessions:
+    secure-cookie: false   # local dev runs on plain http://localhost
 
 management:
   endpoint:

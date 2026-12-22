@@ -1,5 +1,7 @@
 package com.mdsbespoke.tailor.admin;
 
+import com.mdsbespoke.tailor.auth.SessionKind;
+import com.mdsbespoke.tailor.auth.SessionService;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -43,8 +45,10 @@ public class StaffService {
 
     private final AdminUserRepository users;
     private final PasswordEncoder encoder;
+    private final SessionService sessions;
 
-    public StaffService(AdminUserRepository users, PasswordEncoder encoder) {
+    public StaffService(AdminUserRepository users, PasswordEncoder encoder, SessionService sessions) {
+        this.sessions = sessions;
         this.users = users;
         this.encoder = encoder;
     }
@@ -72,6 +76,10 @@ public class StaffService {
         user.setDisplayName(in.displayName().trim());
         user.setRole(in.role());
         user.setEnabled(in.enabled());
+        if (!in.enabled()) {
+            // Switched off: signed out everywhere, now.
+            sessions.endAll(SessionKind.STAFF, user.getId());
+        }
         return view(users.saveAndFlush(user));
     }
 
@@ -79,6 +87,8 @@ public class StaffService {
     public void resetPassword(UUID id, PasswordReset in) {
         AdminUser user = users.findById(id).orElseThrow(StaffService::notFound);
         user.setPasswordHash(encoder.encode(in.password()));
+        // Whoever was signed in with the old password is signed out everywhere.
+        sessions.endAll(SessionKind.STAFF, user.getId());
     }
 
     public void changeOwnPassword(AdminUser actor, String currentPassword, String newPassword) {

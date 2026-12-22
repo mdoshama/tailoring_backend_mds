@@ -12,21 +12,21 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
-/** The shop's making charge and cloth usage for one garment built one way (e.g. a half-canvas jacket). */
+/**
+ * The shop's making charge for one garment, and the cloth and lining a regular size takes.
+ * There is one row per garment, created by the database migration: staff change the figures, never the rows.
+ * A jacket, suit or three-piece suit adds the price of the chosen canvas ({@link CanvasPrice}).
+ */
 @Getter
 @Setter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @Entity
-@Table(name = "making_price")
-public class MakingPrice extends BaseEntity {
+@Table(name = "garment_price")
+public class GarmentPrice extends BaseEntity {
 
     @Enumerated(EnumType.STRING)
-    @Column(name = "garment", nullable = false, length = 16)
+    @Column(name = "garment", nullable = false, updatable = false, unique = true, length = 16)
     private Garment garment;
-
-    @Enumerated(EnumType.STRING)
-    @Column(name = "construction", nullable = false, length = 16)
-    private Construction construction;
 
     @Column(name = "making_price", nullable = false, precision = 12, scale = 2)
     private BigDecimal makingPrice;
@@ -37,12 +37,7 @@ public class MakingPrice extends BaseEntity {
     @Column(name = "lining_metres", nullable = false, precision = 4, scale = 2)
     private BigDecimal liningMetres;
 
-    @Column(name = "description", length = 600)
-    private String description;
-
+    /** Whether the garment can be ordered online at this price. */
     @Column(name = "active", nullable = false)
     private boolean active;
-
-    @Column(name = "sort_order", nullable = false)
-    private int sortOrder;
 }

@@ -1,8 +1,9 @@
 package com.mdsbespoke.tailor.admin;
 
+import com.mdsbespoke.tailor.auth.SessionKind;
+import com.mdsbespoke.tailor.auth.SessionService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import jakarta.servlet.http.HttpSession;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
@@ -12,10 +13,6 @@ import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
-import org.springframework.security.core.context.SecurityContext;
-import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
-import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -25,7 +22,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
-/** Login, logout and "who am I" for the admin portal. Sessions live in an HttpOnly cookie. */
+/** Login, logout and "who am I" for the admin portal. Sessions live in the database; the browser holds an HttpOnly cookie. */
 @RestController
 @RequestMapping("/api/v1/admin/auth")
 public class AdminAuthController {
@@ -47,10 +44,11 @@ public class AdminAuthController {
     private final LoginThrottle throttle;
     private final StaffService staff;
     private final CurrentStaff current;
-    private final SecurityContextRepository contextRepository = new HttpSessionSecurityContextRepository();
+    private final SessionService sessions;
 
     public AdminAuthController(AuthenticationManager authenticationManager, AdminUserRepository users,
-                               LoginThrottle throttle, StaffService staff, CurrentStaff current) {
+                               LoginThrottle throttle, StaffService staff, CurrentStaff current, SessionService sessions) {
+        this.sessions = sessions;
         this.authenticationManager = authenticationManager;
         this.users = users;
         this.throttle = throttle;
@@ -83,23 +81,29 @@ public class AdminAuthController {
         }
         throttle.recordSuccess(ip, email);
 
-        // A fresh session id on login prevents session fixation.
-        if (request.getSession(false) != null) {
-            request.changeSessionId();
-        }
-        SecurityContext context = SecurityContextHolder.createEmptyContext();
-        context.setAuthentication(authentication);
-        SecurityContextHolder.setContext(context);
-        contextRepository.saveContext(context, request, response);
-        staff.recordLogin(authentication.getName());
-        return profile(authentication.getName());
+        // A new session with a new random token on every sign-in.
+        AdminUser user = users.findByEmailIgnoreCase(authentication.getName())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
+        sessions.start(SessionKind.STAFF, user.getId(), request, response);
+        staff.recordLogin(user.getEmail());
+        return profile(user.getEmail());
     }
 
     /** Any staff member may change their own password; the current one must be given. */
     @PutMapping("/password")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    void changePassword(@Valid @RequestBody PasswordChange body, Authentication authentication) {
-        staff.changeOwnPassword(current.require(authentication), body.currentPassword(), body.newPassword());
+    void changePassword(@Valid @RequestBody PasswordChange body, Authentication authentication, HttpServletRequest request) {
+        AdminUser me = current.require(authentication);
+        staff.changeOwnPassword(me, body.currentPassword(), body.newPassword());
+        // Anyone else who was signed in with the old password is signed out; this browser stays in.
+        sessions.endOthers(SessionKind.STAFF, me.getId(), request);
+    }
+
+    /** Signs this account out on every other browser and device; this one stays signed in. */
+    @PostMapping("/logout-others")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void logoutOthers(Authentication authentication, HttpServletRequest request) {
+        sessions.endOthers(SessionKind.STAFF, current.require(authentication).getId(), request);
     }
 
     @GetMapping("/me")
@@ -109,12 +113,8 @@ public class AdminAuthController {
 
     @PostMapping("/logout")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    void logout(HttpServletRequest request) {
-        HttpSession session = request.getSession(false);
-        if (session != null) {
-            session.invalidate();
-        }
-        SecurityContextHolder.clearContext();
+    void logout(HttpServletRequest request, HttpServletResponse response) {
+        sessions.end(request, response);
     }
 
     private Profile profile(String email) {

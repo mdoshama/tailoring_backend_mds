@@ -1,6 +1,9 @@
 package com.mdsbespoke.tailor.security;
 
 import com.mdsbespoke.tailor.admin.AdminUserRepository;
+import com.mdsbespoke.tailor.auth.SessionAuthFilter;
+import com.mdsbespoke.tailor.auth.SessionService;
+import com.mdsbespoke.tailor.customer.CustomerRepository;
 import com.mdsbespoke.tailor.config.AppProperties;
 import jakarta.servlet.http.HttpServletResponse;
 import java.time.Duration;
@@ -30,6 +33,7 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 /**
  * Deny-by-default security baseline. Every endpoint is blocked unless it is explicitly opened below.
+ * Sign-in sessions live in the database (package auth); the browser holds an HttpOnly cookie.
  * Staff sign in through /api/v1/admin/auth/login. Tailors reach the order desk and dashboard only;
  * everything else under /api/v1/admin/** (catalogue, prices, staff accounts) needs the ADMIN role.
  * Customers sign in through /api/v1/auth/*; everything under /api/v1/me needs the CUSTOMER role.
@@ -43,10 +47,12 @@ public class SecurityConfig {
 
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http, CorsConfigurationSource corsConfigurationSource,
-                                            AdminUserRepository staffAccounts) throws Exception {
+                                            SessionService sessions, AdminUserRepository staffAccounts,
+                                            CustomerRepository customers) throws Exception {
         http
-                // A staff account that is switched off, or given another role, loses access on its next request.
-                .addFilterBefore(new StaffSessionFilter(staffAccounts), AuthorizationFilter.class)
+                // Who is asking comes from the session cookie and the database on every request: a session that was
+                // ended, or an account that was switched off or given another role, loses access on its next request.
+                .addFilterBefore(new SessionAuthFilter(sessions, staffAccounts, customers), AuthorizationFilter.class)
                 .cors(cors -> cors.configurationSource(corsConfigurationSource))
                 // Staff sign in with a session cookie, so state-changing calls need a CSRF token.
                 // The XSRF-TOKEN cookie is readable by the app on purpose; the session cookie is not.
@@ -58,7 +64,8 @@ public class SecurityConfig {
                 .httpBasic(AbstractHttpConfigurer::disable)
                 .formLogin(AbstractHttpConfigurer::disable)
                 .logout(AbstractHttpConfigurer::disable)
-                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED))
+                // Nothing about a sign-in is kept in the server's memory (see SessionService), so a restart signs nobody out.
+                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .headers(headers -> headers
                         .contentSecurityPolicy(csp -> csp.policyDirectives("default-src 'none'; frame-ancestors 'none'"))
                         .frameOptions(frame -> frame.deny())
@@ -76,7 +83,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/v1/public/**").permitAll()
                         .requestMatchers(HttpMethod.POST, STRIPE_WEBHOOK).permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/admin/auth/csrf").permitAll()
-                        .requestMatchers(HttpMethod.POST, "/api/v1/admin/auth/login").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/admin/auth/login", "/api/v1/admin/auth/logout").permitAll()
                         .requestMatchers("/api/v1/admin/auth/**").hasAnyRole("ADMIN", "TAILOR")
                         .requestMatchers("/api/v1/admin/orders", "/api/v1/admin/orders/**", "/api/v1/admin/dashboard")
                         .hasAnyRole("ADMIN", "TAILOR")

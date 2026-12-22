@@ -1,23 +1,15 @@
 package com.mdsbespoke.tailor.customer;
 
+import com.mdsbespoke.tailor.auth.SessionKind;
+import com.mdsbespoke.tailor.auth.SessionService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import jakarta.servlet.http.HttpSession;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
-import java.time.Duration;
-import java.util.List;
 import org.springframework.http.HttpStatus;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
-import org.springframework.security.core.context.SecurityContext;
-import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
-import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -34,9 +26,6 @@ import org.springframework.web.server.ResponseStatusException;
 @RequestMapping("/api/v1/auth")
 public class CustomerAuthController {
 
-    /** How long a customer stays signed in without visiting. */
-    static final Duration SESSION_LIFETIME = Duration.ofDays(30);
-
     public record CodeRequest(@NotBlank @Email @Size(max = 254) String email) {
     }
 
@@ -45,9 +34,10 @@ public class CustomerAuthController {
     }
 
     private final CustomerAuthService auth;
-    private final SecurityContextRepository contextRepository = new HttpSessionSecurityContextRepository();
+    private final SessionService sessions;
 
-    public CustomerAuthController(CustomerAuthService auth) {
+    public CustomerAuthController(CustomerAuthService auth, SessionService sessions) {
+        this.sessions = sessions;
         this.auth = auth;
     }
 
@@ -84,27 +74,14 @@ public class CustomerAuthController {
                     "That code is not correct or has expired.");
         }
 
-        // A fresh session id on sign-in prevents session fixation.
-        if (request.getSession(false) != null) {
-            request.changeSessionId();
-        }
-        Authentication authentication = UsernamePasswordAuthenticationToken.authenticated(
-                customer.getId().toString(), null, List.of(new SimpleGrantedAuthority("ROLE_CUSTOMER")));
-        SecurityContext context = SecurityContextHolder.createEmptyContext();
-        context.setAuthentication(authentication);
-        SecurityContextHolder.setContext(context);
-        contextRepository.saveContext(context, request, response);
-        request.getSession().setMaxInactiveInterval((int) SESSION_LIFETIME.toSeconds());
+        // A new session with a new random token on every sign-in.
+        sessions.start(SessionKind.CUSTOMER, customer.getId(), request, response);
         return CustomerProfile.of(customer);
     }
 
     @PostMapping("/logout")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    void logout(HttpServletRequest request) {
-        HttpSession session = request.getSession(false);
-        if (session != null) {
-            session.invalidate();
-        }
-        SecurityContextHolder.clearContext();
+    void logout(HttpServletRequest request, HttpServletResponse response) {
+        sessions.end(request, response);
     }
 }

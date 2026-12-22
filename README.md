@@ -18,7 +18,12 @@ Spring Boot 4 (Java 25) API for the public MDs Bespoke Tailor storefront.
 | `prod` | Production | `application-prod.yaml`, all values from env vars |
 
 Production env vars: `SPRING_PROFILES_ACTIVE=prod`, `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`,
-`APP_CORS_ALLOWED_ORIGINS` (comma-separated), optional `PORT`, `DB_POOL_SIZE`.
+`APP_CORS_ALLOWED_ORIGINS` (comma-separated), `APP_PUBLIC_URL`, `MAIL_FROM` and the `SPRING_MAIL_*` values, optional
+`PORT`, `DB_POOL_SIZE`.
+
+**Going live.** `Dockerfile` builds the API; `deploy/docker-compose.prod.yml` starts the whole site (shop, API,
+database, HTTPS) on one server. Follow [`deploy/DEPLOY.md`](deploy/DEPLOY.md). At start-up in production the log
+says, on lines beginning `Live site check:`, anything still missing (email, site address, photo storage).
 
 ## Security baseline
 
@@ -43,7 +48,13 @@ After the account exists, remove `ADMIN_PASSWORD` from the environment. In produ
 
 **How it is protected.**
 - Everything under `/api/v1/admin/**` needs the ADMIN role; everything else is denied unless listed.
-- Sign-in sets an HttpOnly, SameSite=Strict session cookie (`MDS_SESSION`, Secure in production, 30 minute idle timeout).
+- Sign-in sets an HttpOnly, SameSite=Strict cookie (`MDS_SESSION`, Secure in production) holding a random 256-bit
+  token. The server keeps only its SHA-256 hash, in the `auth_session` table, so sessions survive a restart and a
+  copy of the database cannot be used to sign in.
+- Staff stay signed in for 7 days, or until 24 hours pass without use; customers for 90 days, or 30 without use
+  (`STAFF_SESSION_IDLE`, `STAFF_SESSION_MAX`, `CUSTOMER_SESSION_IDLE`, `CUSTOMER_SESSION_MAX`, written `12h`, `7d`).
+- Changing a password signs that account out everywhere else; an admin resetting a password or switching an
+  account off signs it out everywhere. `POST /api/v1/admin/auth/logout-others` does the same on request.
 - State-changing calls need a CSRF token (the Angular app sends it automatically).
 - 5 wrong passwords lock the address and the account for 15 minutes. Failures all give the same message.
 - Deploy the API and the app on the same site (the app proxies `/api`), because the cookies are SameSite=Strict.
@@ -53,15 +64,36 @@ Every picture is decoded and re-encoded as a JPEG (max 2000 px, plus a 480 px th
 and anything hidden in the file. Files are named by random id and stored in `MEDIA_DIR` (default `./uploads`).
 In production, point `MEDIA_DIR` at a persistent volume, or replace `MediaService` with object storage.
 
-**Known limits.** Login throttling and sessions are in memory, so run one instance until they move to a shared store.
+**Known limits.** Login throttling is in memory, so run one instance until it moves to a shared store.
 Pictures uploaded but never saved with an item stay on disk until cleaned up. There is no two-factor sign-in yet.
 
 ## Orders, pricing and measurements
 
+**Prices.** There is one making charge per garment (`garment_price`: making, and the cloth and lining a regular
+size takes) and one price per canvas (`canvas_price`: fused, half canvas, full canvas), added for a jacket, suit or
+three-piece suit. The rows are fixed, created by migration `V15`; staff only change figures
+(`GET /api/v1/admin/catalogue/prices`, `PUT .../prices/garments/{garment}`, `PUT .../prices/canvases/{construction}`).
+The old `making_price` table is no longer read.
+
+**Larger and taller sizes.** `ClothAllowance` adds cloth from the customer's height, weight and measurements
+(sent as `heightCm`, `weightKg` and the usual measurements). The bill's cloth line says so, the order's metres and
+stock use the larger figure, and the order carries "Cloth to cut" with the reason for the workshop.
+The browser repeats the same sum (`cloth-allowance.ts`); change both together.
+
+**Bag and checkout.** A customer's bag is their newest order at step `PENDING_PAYMENT`; it can hold up to 20 garments.
+`POST /api/v1/me/orders/bag/items` adds a garment (the bag is created on the first), `GET /api/v1/me/orders/bag` returns it
+(204 when empty), `PUT` and `DELETE /api/v1/me/orders/{id}/items/{itemId}` change or remove one garment, and
+`POST /api/v1/me/orders/{id}/place-cash` (delivery details, note, the total the customer saw) places the whole bag as one
+order to be paid in cash on delivery. `PUT /api/v1/me/orders/{id}/contact` changes the delivery details until the tailor
+confirms. The shop's delivery charge, sales tax rate and new-order email address are one row of `shop_settings`
+(`GET`/`PUT /api/v1/admin/settings/checkout`, admins only). Tax is a percentage of the garments, not of delivery
+(`OrderTotals`). A placed order keeps the rate and charge it was placed at. On placing, the customer is emailed a
+confirmation and the shop a notice (`OrderEmailText`); in the local profile both are written to the log instead.
+
 **Placing an order.** A signed-in customer posts their design to `POST /api/v1/me/orders`. The browser sends
 stock by id only (cloth, lining, buttons, piping) plus the style choices, measurements and delivery details.
 The server reads every name and price from the catalogue, works out the bill itself
-(`GarmentPricing`: cloth per metre x cloth metres + lining per metre x lining metres + buttons + piping + making)
+(`GarmentPricing`: cloth per metre x cloth metres + lining per metre x lining metres + buttons + making + canvas)
 and refuses the order with 409 if its total differs from the total the customer was shown. An item priced at 0
 is "included". Everything is then copied into the order, so later catalogue changes never alter it.
 
@@ -119,7 +151,7 @@ Every staff account has one role (`admin_user.role`):
   decided by `OrderDeskPolicy.seesCustomer`, `seesMoney`, `seesEvent`). A tailor's search matches order numbers only,
   and designs that have not been placed (`PENDING_PAYMENT`) are not shown to tailors at all. This is done on the
   server: the data never reaches a tailor's browser.
-- **Immediate effect.** `StaffSessionFilter` checks the account on every admin request, so switching an account off
+- **Immediate effect.** `SessionAuthFilter` checks the account on every admin request, so switching an account off
   or changing its role applies on that person's next request, not at their next sign-in.
 - **The team.** Admins manage accounts at `/api/v1/admin/staff` (add, change role, switch on or off, set a new
   password). Nobody can switch off or demote their own account, so there is always a working admin. Every staff

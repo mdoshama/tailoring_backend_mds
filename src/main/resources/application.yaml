@@ -56,6 +56,15 @@ app:
     webhook-secret: ${STRIPE_WEBHOOK_SECRET:}
     # Sales tax worked out by Stripe from the delivery address. Needs Stripe Tax switched on in your Stripe account.
     automatic-tax: ${STRIPE_AUTOMATIC_TAX:true}
+  sessions:
+    # How long people stay signed in (see SessionPolicy). A session ends after this long without use, and in any
+    # case this long after it began. Written as 12h, 7d and so on.
+    staff-idle: ${STAFF_SESSION_IDLE:24h}
+    staff-max: ${STAFF_SESSION_MAX:7d}
+    customer-idle: ${CUSTOMER_SESSION_IDLE:30d}
+    customer-max: ${CUSTOMER_SESSION_MAX:90d}
+    # The session cookie is sent over HTTPS only, except in local development (application-local.yaml).
+    secure-cookie: true
   mail:
     # Sender for customer emails. SMTP itself is configured with SPRING_MAIL_HOST, SPRING_MAIL_PORT,
     # SPRING_MAIL_USERNAME and SPRING_MAIL_PASSWORD. In local development codes go to the log instead.
@@ -63,16 +72,6 @@ app:
 
 server:
   port: ${PORT:8080}
-  servlet:
-    session:
-      timeout: 30m
-      cookie:
-        name: MDS_SESSION
-        http-only: true
-        same-site: strict
-        # The cookie outlives the browser window so customers stay signed in (30 days, see
-        # CustomerAuthController). Staff sessions still end after 30 idle minutes on the server.
-        max-age: 30d
   shutdown: graceful
   compression:
     enabled: true

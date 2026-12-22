@@ -38,7 +38,7 @@ public class Fabric extends BaseEntity {
     @Column(name = "collection", length = 120)
     private String collection;
 
-    @Column(name = "composition", nullable = false, length = 160)
+    @Column(name = "composition", length = 160)
     private String composition;
 
     @Column(name = "super_grade")
@@ -52,11 +52,11 @@ public class Fabric extends BaseEntity {
     @Column(name = "cloth_use", nullable = false, length = 12)
     private ClothUse use = ClothUse.SUITING;
 
-    @Column(name = "weight_gsm", nullable = false)
-    private int weightGsm;
+    @Column(name = "weight_gsm")
+    private Integer weightGsm;
 
     @Enumerated(EnumType.STRING)
-    @Column(name = "weave", nullable = false, length = 24)
+    @Column(name = "weave", length = 24)
     private Weave weave;
 
     @Column(name = "base_colour", nullable = false, length = 7)
@@ -66,7 +66,7 @@ public class Fabric extends BaseEntity {
     private String colourName;
 
     @Enumerated(EnumType.STRING)
-    @Column(name = "season", nullable = false, length = 24)
+    @Column(name = "season", length = 24)
     private Season season;
 
     @Column(name = "price_per_metre", nullable = false, precision = 12, scale = 2)

@@ -18,7 +18,8 @@ public interface OrderRepository extends JpaRepository<CustomerOrder, UUID>, Jpa
     /** A customer can only ever load their own order: the customer id is part of the lookup. */
     Optional<CustomerOrder> findByIdAndCustomerId(UUID id, UUID customerId);
 
-    long countByCustomerIdAndStatusIn(UUID customerId, Collection<OrderStatus> statuses);
+    /** The customer's newest order at one step; with PENDING_PAYMENT, their bag. */
+    Optional<CustomerOrder> findFirstByCustomerIdAndStatusOrderByPlacedAtDesc(UUID customerId, OrderStatus status);
 
     Optional<CustomerOrder> findByStripeSessionId(String stripeSessionId);
 
